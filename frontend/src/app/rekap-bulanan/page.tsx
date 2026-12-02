@@ -31,7 +31,7 @@ const fmtTime = (value: Date) => fmtDate(value, { hour: "2-digit", minute: "2-di
 const monthTitle = (month: string) => fmtDate(new Date(month + "-01T12:00:00+07:00"), { month: "long", year: "numeric" });
 const methodLabels: Record<MeetingMethod, string> = { OFFLINE: "Offline (Kantor)", ONLINE: "Online (Zoom)", HYBRID: "Hybrid" };
 const methodColors: Record<MeetingMethod, string> = { OFFLINE: "#1476e8", ONLINE: "#39b982", HYBRID: "#8952e8" };
-const consumptionLabels: Record<string, string> = { SNACK_BOX: "Snack box", RICE_BOX: "Rice box", COFFEE_BREAK: "Coffee break", LUNCH: "Makan siang", OTHER: "Lainnya" };
+const consumptionLabels: Record<string, string> = { SNACK_BOX: "Snack box", RICE_BOX: "Rice box", COFFEE_BREAK: "Coffee break", LUNCH: "Makan siang", OTHER: "Lainnya", BREAKFAST: "Makan pagi / Breakfast", MORNING_SNACK: "Snack pagi", AFTERNOON_SNACK: "Snack siang", VIP_FRUIT: "Hidangan buah / VIP" };
 const statusLabels: Record<MeetingStatus, string> = { DRAFT: "Draft", SUBMITTED: "Menunggu", APPROVED: "Disetujui", REJECTED: "Ditolak", CANCELLED: "Dibatalkan", COMPLETED: "Selesai" };
 
 type Slice = { label: string; value: number; color: string };
@@ -79,7 +79,7 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const departmentsByName = new Map<string, number>();
   for (const meeting of meetings) departmentsByName.set(meeting.department.name, (departmentsByName.get(meeting.department.name) ?? 0) + 1);
   const departmentRows = [...departmentsByName].map(([name, value], index) => ({ name, value, color: ["#277fe7", "#31b581", "#f0a934", "#8952e8", "#35a8bc"][index % 5] })).sort((a, b) => b.value - a.value);
-  const consumptions = ["SNACK_BOX", "RICE_BOX", "COFFEE_BREAK", "LUNCH", "OTHER"].map((key, index) => ({
+  const consumptions = ["BREAKFAST", "MORNING_SNACK", "LUNCH", "AFTERNOON_SNACK", "VIP_FRUIT", "SNACK_BOX", "RICE_BOX", "COFFEE_BREAK", "OTHER"].map((key, index) => ({
     key, label: consumptionLabels[key], unit: key === "SNACK_BOX" || key === "RICE_BOX" ? "box" : "porsi",
     value: meetings.reduce((sum, meeting) => sum + (meeting.consumptions.find(item => item.itemType === key)?.quantity ?? 0), 0),
     color: ["#20ad79", "#2786e8", "#e9a12a", "#8752df", "#32a9bc"][index],

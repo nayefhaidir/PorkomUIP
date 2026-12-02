@@ -38,6 +38,8 @@ sh scripts/deploy.sh sqlite
 
 Skrip membuat `MAIL_ENCRYPTION_KEY` acak 32 byte (64 karakter hex) pada file rahasia khusus `.mail-encryption.env` jika file tersebut belum ada. File ini diabaikan Git, diberi izin terbatas, dan tidak pernah ditampilkan; skrip tidak membaca atau mengubah isi `.env`. Key valid yang sudah ada dipertahankan, sedangkan file key yang tidak valid membuat deployment berhenti tanpa mengubahnya. Skrip kemudian membangun image, menunggu health check Compose, memverifikasi `/api/health` dan `/healthz`, lalu menampilkan status service. Skrip tidak menyalin konfigurasi dari file lain dan tidak menjalankan seed otomatis.
 
+Semua service menggunakan kebijakan restart `unless-stopped` agar otomatis hidup kembali setelah Docker/mesin restart. Di mode PostgreSQL, API menunggu database sehat dan web menunggu API sehat; di mode SQLite, database berjalan di dalam API sehingga web menunggu API sehat.
+
 Jalankan seed **hanya sekali untuk instalasi baru/development**, bukan setiap update:
 
 ```sh
