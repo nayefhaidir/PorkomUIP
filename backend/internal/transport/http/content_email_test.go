@@ -89,6 +89,70 @@ func TestAnnouncementTargetRequiresBothRoleAndDepartmentMatch(t *testing.T) {
 	}
 }
 
+func TestAnnouncementManagersCanSeeItemsOutsideTheirAudience(t *testing.T) {
+	ctx := context.Background()
+	store, err := sqlstore.Open(ctx, ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.Exec(ctx, `INSERT INTO departments(id,name,short_name) VALUES('dept-csr','CSR & Umum','CSR')`); err != nil {
+		t.Fatal(err)
+	}
+	stamp := now()
+	for _, row := range []struct{ id, typ string }{
+		{"talk", "MANAGEMENT_TALK"},
+		{"news", "UIP_NEWS"},
+	} {
+		if _, err := store.Exec(ctx, `INSERT INTO announcements(id,type,title,body,target_roles,target_department_ids,published_at) VALUES(?,?,?,'Content for participants','["PARTICIPANT"]','["dept-target"]',?)`, row.id, row.typ, row.typ, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	gmTitle, csrDepartment := "GM", "dept-csr"
+	for _, tc := range []struct {
+		typ  string
+		user User
+		id   string
+	}{
+		{"MANAGEMENT_TALK", User{ID: "gm", Role: "APPROVER", JobTitle: &gmTitle}, "talk"},
+		{"UIP_NEWS", User{ID: "csr", Role: "APPROVER", DepartmentID: &csrDepartment}, "news"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/api/announcements?type="+tc.typ, nil)
+		req = req.WithContext(withUser(req.Context(), tc.user))
+		recorder := httptest.NewRecorder()
+		(&Server{store: store}).announcementsList(recorder, req)
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s list status=%d body=%s", tc.typ, recorder.Code, recorder.Body.String())
+		}
+		var items []struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(recorder.Body.Bytes(), &items); err != nil {
+			t.Fatal(err)
+		}
+		if len(items) != 1 || items[0].ID != tc.id {
+			t.Fatalf("%s manager items=%+v, want %q", tc.typ, items, tc.id)
+		}
+	}
+
+	otherDepartment := "dept-other"
+	reader := User{ID: "reader", Role: "PARTICIPANT", DepartmentID: &otherDepartment}
+	req := httptest.NewRequest(http.MethodGet, "/api/announcements?type=MANAGEMENT_TALK", nil)
+	req = req.WithContext(withUser(req.Context(), reader))
+	recorder := httptest.NewRecorder()
+	(&Server{store: store}).announcementsList(recorder, req)
+	var items []struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &items); err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("out-of-audience reader unexpectedly saw announcements: %+v", items)
+	}
+}
+
 func TestEmailConfigIsRestrictedToAdministrators(t *testing.T) {
 	store, err := sqlstore.Open(context.Background(), ":memory:")
 	if err != nil {

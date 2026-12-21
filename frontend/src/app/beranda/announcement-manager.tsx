@@ -23,7 +23,7 @@ export default function AnnouncementManager({ initial, canManage, category = "GE
       if (method === "POST") setItems(current => [result, ...current].slice(0, 10));
       if (method === "DELETE") setItems(current => current.filter(item => item.id !== url.split("/").pop()));
       if (method === "PATCH") setItems(current => current.map(item => item.id === result.id ? result : item));
-      router.refresh();showToast(method==="DELETE"?"Konten dihapus":"Perubahan tersimpan",method==="POST"?"Konten berhasil diterbitkan.":method==="PATCH"?"Konten berhasil diperbarui.":"Konten berhasil dihapus."); return result;
+      router.refresh();showToast(method==="DELETE"?"Konten dihapus":method==="POST"?"Konten diterbitkan":"Perubahan tersimpan",method==="POST"?"Konten berhasil diterbitkan.":method==="PATCH"?"Konten berhasil diperbarui.":"Konten berhasil dihapus."); return result;
     } catch (cause) { const message=cause instanceof Error ? cause.message : "Operasi pengumuman gagal.";setError(message); return null; }
     finally { setBusy(false); }
   }

@@ -1,3 +1,5 @@
+name: ${COMPOSE_PROJECT_NAME:-uip-meeting-portal}
+
 services:
   api:
     build:
@@ -5,7 +7,7 @@ services:
       dockerfile: Dockerfile
     env_file:
       - ./.mail-encryption.env
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8080}:8080"]
     environment:
       DATABASE_URL: file:/data/uip.db
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
@@ -34,7 +36,7 @@ services:
       HOSTNAME: 0.0.0.0
       PORT: 3000
       GO_API_URL: http://api:8080
-    ports: ["3000:3000"]
+    ports: ["${APP_BIND_ADDRESS:-0.0.0.0}:${APP_PORT:-3000}:3000"]
     depends_on:
       api:
         condition: service_healthy

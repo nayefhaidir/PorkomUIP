@@ -1,3 +1,5 @@
+name: ${COMPOSE_PROJECT_NAME:-uip-meeting-portal}
+
 services:
   db:
     image: postgres:16-alpine
@@ -5,7 +7,7 @@ services:
       POSTGRES_DB: uip_meeting
       POSTGRES_USER: uip
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["${DB_BIND_ADDRESS:-127.0.0.1}:${DB_PORT:-5432}:5432"]
     volumes: ["postgres_data:/var/lib/postgresql/data"]
     restart: unless-stopped
     healthcheck:
@@ -19,7 +21,7 @@ services:
       dockerfile: Dockerfile
     env_file:
       - ./.mail-encryption.env
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["${API_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8080}:8080"]
     environment:
       DATABASE_URL: ${DATABASE_URL_DOCKER:?Set DATABASE_URL_DOCKER in .env}
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
@@ -51,7 +53,7 @@ services:
       HOSTNAME: 0.0.0.0
       GO_API_URL: http://api:8080
       PORT: 3000
-    ports: ["3000:3000"]
+    ports: ["${APP_BIND_ADDRESS:-0.0.0.0}:${APP_PORT:-3000}:3000"]
     depends_on:
       api:
         condition: service_healthy

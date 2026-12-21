@@ -37,17 +37,21 @@ func (s *Server) announcementsList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	typ := r.URL.Query().Get("type")
+	canManageType := u.Role == "ADMIN" || canManageAnnouncement(r, s, u, typ)
 	query := `SELECT id,type,title,body,image_storage_key,image_mime_type,published_at,expires_at FROM announcements WHERE (expires_at IS NULL OR expires_at>?)`
 	args := []any{now()}
-	query += ` AND (target_roles='[]' OR target_roles LIKE ?)`
-	args = append(args, `%"`+u.Role+`"%`)
-	departmentID := ""
-	if u.DepartmentID != nil {
-		departmentID = *u.DepartmentID
+	if !canManageType {
+		query += ` AND (target_roles='[]' OR target_roles LIKE ?)`
+		args = append(args, `%"`+u.Role+`"%`)
+		departmentID := ""
+		if u.DepartmentID != nil {
+			departmentID = *u.DepartmentID
+		}
+		query += ` AND (target_department_ids='[]' OR (?<>'' AND target_department_ids LIKE ?))`
+		args = append(args, departmentID, `%"`+departmentID+`"%`)
 	}
-	query += ` AND (target_department_ids='[]' OR (?<>'' AND target_department_ids LIKE ?))`
-	args = append(args, departmentID, `%"`+departmentID+`"%`)
-	if typ := r.URL.Query().Get("type"); validEnum(typ, "GENERAL", "MANAGEMENT_TALK", "UIP_NEWS") {
+	if validEnum(typ, "GENERAL", "MANAGEMENT_TALK", "UIP_NEWS") {
 		query += ` AND type=?`
 		args = append(args, typ)
 	}
@@ -158,6 +162,19 @@ func announcementTargetsMatch(role, departmentID string, roles, departments []st
 	return roleMatch && departmentMatch
 }
 
+func canManageAnnouncement(r *http.Request, s *Server, u User, typ string) bool {
+	switch typ {
+	case "GENERAL":
+		return u.Role == "ADMIN"
+	case "MANAGEMENT_TALK":
+		return containsPage(u, "management-talk", u.Role == "ADMIN" || u.Role == "APPROVER" && (strings.Contains(strings.ToUpper(valueOrEmpty(u.JobTitle)), "GM") || strings.Contains(strings.ToUpper(valueOrEmpty(u.JobTitle)), "SRM")))
+	case "UIP_NEWS":
+		return containsPage(u, "berita-uip", u.Role == "ADMIN" || u.Role == "APPROVER" && departmentShortContainsCSR(r, s, u))
+	default:
+		return false
+	}
+}
+
 func (s *Server) announcementsCreate(w http.ResponseWriter, r *http.Request) {
 	u, ok := requireUser(w, r)
 	if !ok {
@@ -203,15 +220,15 @@ func (s *Server) announcementsCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "Sasaran pengumuman tidak valid", nil)
 		return
 	}
-	if typ == "GENERAL" && u.Role != "ADMIN" {
+	if typ == "GENERAL" && !canManageAnnouncement(r, s, u, typ) {
 		writeError(w, 403, "Hanya Super User yang dapat menerbitkan pengumuman umum", nil)
 		return
 	}
-	if typ == "MANAGEMENT_TALK" && !containsPage(u, "management-talk", u.Role == "ADMIN" || u.Role == "APPROVER" && (strings.Contains(strings.ToUpper(valueOrEmpty(u.JobTitle)), "GM") || strings.Contains(strings.ToUpper(valueOrEmpty(u.JobTitle)), "SRM"))) {
+	if typ == "MANAGEMENT_TALK" && !canManageAnnouncement(r, s, u, typ) {
 		writeError(w, 403, "Management Talk hanya dapat diterbitkan oleh GM atau SRM yang ditetapkan", nil)
 		return
 	}
-	if typ == "UIP_NEWS" && !containsPage(u, "berita-uip", u.Role == "ADMIN" || u.Role == "APPROVER" && departmentShortContainsCSR(r, s, u)) {
+	if typ == "UIP_NEWS" && !canManageAnnouncement(r, s, u, typ) {
 		writeError(w, 403, "Berita UIP hanya dapat diterbitkan oleh Super User atau bidang CSR & Umum", nil)
 		return
 	}
@@ -304,6 +321,7 @@ func (s *Server) announcementsCreate(w http.ResponseWriter, r *http.Request) {
 		return txAudit(s.store, r, tx, u, "CREATE", "Announcement", id, map[string]any{"type": typ, "targetRoles": targetRoles, "targetDepartmentCount": len(targetDepartments)})
 	})
 	if err != nil {
+		log.Printf("announcement create transaction failed (type=%s): %v", typ, err)
 		if key != "" {
 			_ = os.Remove(filepath.Join(storageDir(), key))
 		}
@@ -361,9 +379,7 @@ func (s *Server) announcementPatch(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "Pengumuman tidak ditemukan", nil)
 		return
 	}
-	if typ == "GENERAL" && u.Role != "ADMIN" ||
-		typ == "MANAGEMENT_TALK" && !containsPage(u, "management-talk", u.Role == "ADMIN" || u.Role == "APPROVER" && (strings.Contains(strings.ToUpper(valueOrEmpty(u.JobTitle)), "GM") || strings.Contains(strings.ToUpper(valueOrEmpty(u.JobTitle)), "SRM"))) ||
-		typ == "UIP_NEWS" && !containsPage(u, "berita-uip", u.Role == "ADMIN" || u.Role == "APPROVER" && departmentShortContainsCSR(r, s, u)) {
+	if !canManageAnnouncement(r, s, u, typ) {
 		writeError(w, 403, "Akses untuk mengubah bagian ini tidak tersedia", nil)
 		return
 	}
@@ -433,9 +449,7 @@ func (s *Server) announcementDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "Pengumuman tidak ditemukan", nil)
 		return
 	}
-	if typ == "GENERAL" && u.Role != "ADMIN" ||
-		typ == "MANAGEMENT_TALK" && !containsPage(u, "management-talk", u.Role == "ADMIN" || u.Role == "APPROVER" && (strings.Contains(strings.ToUpper(valueOrEmpty(u.JobTitle)), "GM") || strings.Contains(strings.ToUpper(valueOrEmpty(u.JobTitle)), "SRM"))) ||
-		typ == "UIP_NEWS" && !containsPage(u, "berita-uip", u.Role == "ADMIN" || u.Role == "APPROVER" && departmentShortContainsCSR(r, s, u)) {
+	if !canManageAnnouncement(r, s, u, typ) {
 		writeError(w, 403, "Akses untuk menghapus bagian ini tidak tersedia", nil)
 		return
 	}
@@ -463,7 +477,7 @@ func (s *Server) announcementImage(w http.ResponseWriter, r *http.Request) {
 		if u.DepartmentID != nil {
 			departmentID = *u.DepartmentID
 		}
-		if !ok || !announcementTargetsMatch(u.Role, departmentID, decodeList(targetRoles), decodeList(targetDepartments)) {
+		if !ok || !canManageAnnouncement(r, s, u, "UIP_NEWS") && !announcementTargetsMatch(u.Role, departmentID, decodeList(targetRoles), decodeList(targetDepartments)) {
 			writeError(w, 404, "Gambar berita tidak ditemukan", nil)
 			return
 		}

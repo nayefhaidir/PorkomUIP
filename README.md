@@ -20,7 +20,8 @@ Route UI: `/login`, `/beranda`, `/kalender-rapat`, `/pengajuan-rapat`, `/rekap-b
 2. Buat konfigurasi lokal dengan `cp .env.example .env`. Jangan masukkan `.env` ke Git atau membagikan isinya.
 3. Tetapkan `AUTH_SECRET` sebagai nilai acak minimal 32 karakter dan `DEMO_PASSWORD` sebagai password seed unik. Untuk PostgreSQL, tetapkan `POSTGRES_PASSWORD` sebagai nilai hex acak dan samakan password itu di `DATABASE_URL_DOCKER` (contoh URL: `postgres://uip:<password-hex>@db:5432/uip_meeting?sslmode=disable`). Nilai hex aman dipakai langsung pada URL. SQLite hanya memerlukan `AUTH_SECRET` dan `DEMO_PASSWORD`.
 4. Atur `PUBLIC_APP_URL` ke alamat frontend yang dapat diakses pengguna melalui email, misalnya `http://localhost:3000` untuk uji lokal atau URL HTTPS deployment. Pengiriman email belum aktif sampai SMTP dikonfigurasi oleh administrator di **Pengaturan → Email & notifikasi**.
-5. Untuk relay SMTP privat/internal, ubah `SMTP_ALLOW_PRIVATE_NETWORK=true` hanya jika jaringan dan relay tersebut memang dipercaya; default-nya memblokir target privat.
+5. Ubah `COMPOSE_PROJECT_NAME` jika perlu nama isolasi yang berbeda; nama ini memisahkan container, network, dan named volume dari aplikasi Compose lain. Atur `APP_PORT`, `API_PORT`, dan `DB_PORT` jika port host sudah digunakan. Secara default, API dan PostgreSQL hanya bind ke `127.0.0.1`; frontend bind ke semua interface. Alamat bind dapat diubah melalui `APP_BIND_ADDRESS`, `API_BIND_ADDRESS`, dan `DB_BIND_ADDRESS`.
+6. Untuk relay SMTP privat/internal, ubah `SMTP_ALLOW_PRIVATE_NETWORK=true` hanya jika jaringan dan relay tersebut memang dipercaya; default-nya memblokir target privat.
 
 ### Deploy atau update
 
@@ -36,11 +37,11 @@ Mode `postgres` adalah default dan memakai `docker-compose.yml`. Untuk SQLite:
 sh scripts/deploy.sh sqlite
 ```
 
-Skrip membuat `MAIL_ENCRYPTION_KEY` acak 32 byte (64 karakter hex) pada file rahasia khusus `.mail-encryption.env` jika file tersebut belum ada. File ini diabaikan Git, diberi izin terbatas, dan tidak pernah ditampilkan; skrip tidak membaca atau mengubah isi `.env`. Key valid yang sudah ada dipertahankan, sedangkan file key yang tidak valid membuat deployment berhenti tanpa mengubahnya. Skrip kemudian membangun image, menunggu health check Compose, memverifikasi `/api/health` dan `/healthz`, lalu menampilkan status service. Skrip tidak menyalin konfigurasi dari file lain dan tidak menjalankan seed otomatis.
+Skrip membuat `MAIL_ENCRYPTION_KEY` acak 32 byte (64 karakter hex) pada file rahasia khusus `.mail-encryption.env` jika file tersebut belum ada. File ini diabaikan Git, diberi izin terbatas, dan tidak pernah ditampilkan; skrip tidak membaca atau mengubah isi `.env`. Key valid yang sudah ada dipertahankan, sedangkan file key yang tidak valid membuat deployment berhenti tanpa mengubahnya. Skrip kemudian membangun image, menunggu health check Compose, menjalankan seed idempoten (hanya melengkapi baris dasar yang belum ada), memverifikasi `/api/health` dan `/healthz`, lalu menampilkan status service. Seed aman dijalankan ulang saat update dan tidak menimpa akun/data yang sudah ada.
 
 Semua service menggunakan kebijakan restart `unless-stopped` agar otomatis hidup kembali setelah Docker/mesin restart. Di mode PostgreSQL, API menunggu database sehat dan web menunggu API sehat; di mode SQLite, database berjalan di dalam API sehingga web menunggu API sehat.
 
-Jalankan seed **hanya sekali untuk instalasi baru/development**, bukan setiap update:
+Seed otomatis dijalankan oleh skrip deploy pada instalasi baru dan setiap update. Untuk menjalankannya manual:
 
 ```sh
 # PostgreSQL
@@ -50,15 +51,15 @@ docker compose exec api /app/uip-api seed
 docker compose -f docker-compose.sqlite.yml exec api /app/uip-api seed
 ```
 
-Akun seed development adalah `admin@uip.local` dan `approver@uip.local`, memakai `DEMO_PASSWORD`. Jangan gunakan akun seed di production. Buka frontend pada port 3000. API hanya dipublikasikan di loopback host pada port 8080; database PostgreSQL juga hanya di loopback port 5432.
+Akun seed adalah `admin@uip.local` dan `approver@uip.local`, memakai `DEMO_PASSWORD`. Ganti password awal dan nonaktifkan/ganti akun seed sesuai kebijakan production. Port default frontend 3000, API 8080, dan PostgreSQL 5432; nilai host dapat disesuaikan di `.env`.
 
 ### Pemeriksaan, log, dan berhenti
 
 ```sh
 docker compose ps
 docker compose logs --tail=100 app api db
-curl --fail http://127.0.0.1:8080/api/health
-curl --fail http://127.0.0.1:3000/healthz
+curl --fail http://127.0.0.1:${API_PORT:-8080}/api/health
+curl --fail http://127.0.0.1:${APP_PORT:-3000}/healthz
 ```
 
 Untuk konfigurasi SQLite, tambahkan `-f docker-compose.sqlite.yml` ke setiap perintah Compose. `sh scripts/deploy.sh ...` dapat dijalankan lagi untuk update; Compose membangun ulang dan mengganti container tanpa menghapus volume.
