@@ -189,7 +189,11 @@ func (s *Server) announcementsCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 413, "Gambar harus PNG/JPG dan maksimal 5 MiB", nil)
 			return
 		}
-		b = map[string]any{"type": r.FormValue("type"), "title": r.FormValue("title"), "body": r.FormValue("body"), "expiresAt": r.FormValue("expiresAt"), "targetRoles": r.FormValue("targetRoles"), "targetDepartmentIds": r.FormValue("targetDepartmentIds")}
+		// Audience fields may have multiple values. Normalize them to JSON arrays;
+		// an omitted selection means no audience restriction (all users).
+		roles, _ := json.Marshal(r.Form["targetRoles"])
+		departments, _ := json.Marshal(r.Form["targetDepartmentIds"])
+		b = map[string]any{"type": r.FormValue("type"), "title": r.FormValue("title"), "body": r.FormValue("body"), "expiresAt": r.FormValue("expiresAt"), "targetRoles": string(roles), "targetDepartmentIds": string(departments)}
 		file, header, err := r.FormFile("image")
 		if err == nil {
 			defer file.Close()

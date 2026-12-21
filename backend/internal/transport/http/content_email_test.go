@@ -89,6 +89,17 @@ func TestAnnouncementTargetRequiresBothRoleAndDepartmentMatch(t *testing.T) {
 	}
 }
 
+func TestAnnouncementAudienceAllowsEmptyAndMultipleTargets(t *testing.T) {
+	roles, departments, err := announcementAudience(map[string]any{"targetRoles": "[]", "targetDepartmentIds": "[]"})
+	if err != nil || len(roles) != 0 || len(departments) != 0 {
+		t.Fatalf("empty audience = roles %v departments %v err %v", roles, departments, err)
+	}
+	roles, departments, err = announcementAudience(map[string]any{"targetRoles": `["ADMIN","APPROVER"]`, "targetDepartmentIds": `["dept-a","dept-b"]`})
+	if err != nil || len(roles) != 2 || len(departments) != 2 {
+		t.Fatalf("multi audience = roles %v departments %v err %v", roles, departments, err)
+	}
+}
+
 func TestAnnouncementManagersCanSeeItemsOutsideTheirAudience(t *testing.T) {
 	ctx := context.Background()
 	store, err := sqlstore.Open(ctx, ":memory:")
