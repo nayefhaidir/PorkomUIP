@@ -31,7 +31,7 @@ export default function AnnouncementManager({ initial, canManage, category = "GE
     event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement);
     const rawTitle=String(form.get("title")??"").trim();const title=form.get("important")==="on"&&!/^penting\s*:/i.test(rawTitle)?`PENTING: ${rawTitle}`:rawTitle;
     const image=form.get("image");if(category==="UIP_NEWS"&&(!(image instanceof File)||image.size===0)){setError("Tambahkan gambar untuk menerbitkan Berita UIP.");return}
-    form.set("type",category);form.set("title",title);form.set("targetRoles",JSON.stringify(form.getAll("targetRoles").map(String)));form.set("targetDepartmentIds",JSON.stringify(form.getAll("targetDepartmentIds").map(String)));const expires=String(form.get("expiresAt")??"");form.set("expiresAt",expires?new Date(expires).toISOString():"");form.delete("important");
+    form.set("type",category);form.set("title",title);form.delete("targetRoles");form.delete("targetDepartmentIds");for(const role of formElement.querySelector<HTMLSelectElement>('select[name="targetRoles"]')?.selectedOptions??[])form.append("targetRoles",role.value);for(const department of formElement.querySelector<HTMLSelectElement>('select[name="targetDepartmentIds"]')?.selectedOptions??[])form.append("targetDepartmentIds",department.value);const expires=String(form.get("expiresAt")??"");form.set("expiresAt",expires?new Date(expires).toISOString():"");form.delete("important");
     const done = await request("/api/announcements", "POST", form);
     if (done) { formElement.reset(); setOpen(false); }
   }

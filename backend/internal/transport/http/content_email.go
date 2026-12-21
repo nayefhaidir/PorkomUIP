@@ -134,15 +134,50 @@ func stringArrayValue(value any) ([]string, error) {
 		}
 		return result, nil
 	}
+	if items, ok := value.([]string); ok {
+		if len(items) == 0 {
+			return []string{}, nil
+		}
+		// A multipart form field can contain a JSON array as one value.
+		if len(items) == 1 && strings.HasPrefix(strings.TrimSpace(items[0]), "[") {
+			return stringArrayValue(items[0])
+		}
+		return append([]string{}, items...), nil
+	}
 	raw, ok := value.(string)
 	if !ok {
 		return nil, fmt.Errorf("invalid array")
+	}
+	// Multipart clients may send either one JSON array or repeated fields.
+	// Treat a plain field value as one selected option.
+	if !strings.HasPrefix(strings.TrimSpace(raw), "[") {
+		return []string{raw}, nil
 	}
 	var result []string
 	if err := json.Unmarshal([]byte(raw), &result); err != nil || result == nil {
 		return nil, fmt.Errorf("invalid array")
 	}
 	return result, nil
+}
+
+func announcementPublicAudience(roles, departments []string) bool {
+	if len(departments) != 0 {
+		return false
+	}
+	if len(roles) == 0 {
+		return true
+	}
+	if len(roles) != 4 {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, role := range roles {
+		if !validEnum(role, "ADMIN", "APPROVER", "ORGANIZER", "PARTICIPANT") {
+			return false
+		}
+		seen[role] = true
+	}
+	return len(seen) == 4
 }
 
 func announcementTargetsMatch(role, departmentID string, roles, departments []string) bool {
@@ -191,9 +226,15 @@ func (s *Server) announcementsCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		// Audience fields may have multiple values. Normalize them to JSON arrays;
 		// an omitted selection means no audience restriction (all users).
-		roles, _ := json.Marshal(r.Form["targetRoles"])
-		departments, _ := json.Marshal(r.Form["targetDepartmentIds"])
-		b = map[string]any{"type": r.FormValue("type"), "title": r.FormValue("title"), "body": r.FormValue("body"), "expiresAt": r.FormValue("expiresAt"), "targetRoles": string(roles), "targetDepartmentIds": string(departments)}
+		roles := r.Form["targetRoles"]
+		departments := r.Form["targetDepartmentIds"]
+		if len(roles) == 0 {
+			roles = []string{}
+		}
+		if len(departments) == 0 {
+			departments = []string{}
+		}
+		b = map[string]any{"type": r.FormValue("type"), "title": r.FormValue("title"), "body": r.FormValue("body"), "expiresAt": r.FormValue("expiresAt"), "targetRoles": roles, "targetDepartmentIds": departments}
 		file, header, err := r.FormFile("image")
 		if err == nil {
 			defer file.Close()
@@ -474,7 +515,7 @@ func (s *Server) announcementImage(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 404, "Gambar berita tidak ditemukan", nil)
 		return
 	}
-	publicAudience := (targetRoles == "[]" || targetRoles == `["ADMIN","APPROVER","ORGANIZER","PARTICIPANT"]`) && targetDepartments == "[]"
+	publicAudience := announcementPublicAudience(decodeList(targetRoles), decodeList(targetDepartments))
 	if !publicAudience {
 		u, ok := userFrom(r)
 		departmentID := ""

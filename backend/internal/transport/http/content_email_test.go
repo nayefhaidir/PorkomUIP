@@ -98,6 +98,19 @@ func TestAnnouncementAudienceAllowsEmptyAndMultipleTargets(t *testing.T) {
 	if err != nil || len(roles) != 2 || len(departments) != 2 {
 		t.Fatalf("multi audience = roles %v departments %v err %v", roles, departments, err)
 	}
+	roles, departments, err = announcementAudience(map[string]any{"targetRoles": []string{`["ORGANIZER","ADMIN"]`}, "targetDepartmentIds": []string{`["dept-a","dept-b"]`}})
+	if err != nil || len(roles) != 2 || roles[0] != "ORGANIZER" || len(departments) != 2 {
+		t.Fatalf("multipart JSON audience = roles %v departments %v err %v", roles, departments, err)
+	}
+}
+
+func TestAnnouncementPublicAudienceIgnoresRoleOrder(t *testing.T) {
+	if !announcementPublicAudience([]string{"PARTICIPANT", "ADMIN", "ORGANIZER", "APPROVER"}, nil) {
+		t.Fatal("all-role audience should be public regardless of selection order")
+	}
+	if announcementPublicAudience([]string{"ADMIN"}, nil) || announcementPublicAudience(nil, []string{"dept-a"}) {
+		t.Fatal("restricted audience should not be public")
+	}
 }
 
 func TestAnnouncementManagersCanSeeItemsOutsideTheirAudience(t *testing.T) {
