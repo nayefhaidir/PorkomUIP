@@ -224,17 +224,9 @@ func (s *Server) announcementsCreate(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 413, "Gambar harus PNG/JPG dan maksimal 5 MiB", nil)
 			return
 		}
-		// Audience fields may have multiple values. Normalize them to JSON arrays;
-		// an omitted selection means no audience restriction (all users).
-		roles := r.Form["targetRoles"]
-		departments := r.Form["targetDepartmentIds"]
-		if len(roles) == 0 {
-			roles = []string{}
-		}
-		if len(departments) == 0 {
-			departments = []string{}
-		}
-		b = map[string]any{"type": r.FormValue("type"), "title": r.FormValue("title"), "body": r.FormValue("body"), "expiresAt": r.FormValue("expiresAt"), "targetRoles": roles, "targetDepartmentIds": departments}
+		// Accept both repeated select values and one JSON array value. Missing
+		// fields represent an unrestricted audience.
+		b = map[string]any{"type": r.FormValue("type"), "title": r.FormValue("title"), "body": r.FormValue("body"), "expiresAt": r.FormValue("expiresAt"), "targetRoles": r.Form["targetRoles"], "targetDepartmentIds": r.Form["targetDepartmentIds"]}
 		file, header, err := r.FormFile("image")
 		if err == nil {
 			defer file.Close()
@@ -318,49 +310,8 @@ func (s *Server) announcementsCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	expiry := nullable(expiresText)
-	mailConfig, err := s.loadMailConfig(r)
-	if err != nil {
-		if key != "" {
-			_ = os.Remove(filepath.Join(storageDir(), key))
-		}
-		writeError(w, 500, "Gagal memuat pengaturan email", nil)
-		return
-	}
-	err = s.store.WithTx(r.Context(), func(tx *sql.Tx) error {
+	err := s.store.WithTx(r.Context(), func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(r.Context(), s.store.Q(`INSERT INTO announcements(id,type,title,body,image_storage_key,image_mime_type,target_roles,target_department_ids,published_at,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?)`), id, typ, title, body, nullable(key), nullable(mime), string(targetRolesJSON), string(targetDepartmentsJSON), stamp, expiry); err != nil {
-			return err
-		}
-		notificationTitle := title
-		if strings.Contains(strings.ToLower(title), "penting") || strings.Contains(strings.ToLower(title), "urgent") || strings.Contains(strings.ToLower(title), "darurat") {
-			notificationTitle = "PENTING: " + title
-		}
-		users, err := tx.QueryContext(r.Context(), s.store.Q(`SELECT id,email,role,department_id FROM users WHERE active=1 AND id<>?`), u.ID)
-		if err != nil {
-			return err
-		}
-		recipients := []string{}
-		for users.Next() {
-			var userID, email, role string
-			var departmentID sql.NullString
-			if err := users.Scan(&userID, &email, &role, &departmentID); err != nil {
-				users.Close()
-				return err
-			}
-			if !announcementTargetsMatch(role, departmentID.String, targetRoles, targetDepartments) {
-				continue
-			}
-			recipients = append(recipients, email)
-			if _, err := tx.ExecContext(r.Context(), s.store.Q(`INSERT INTO notifications(id,user_id,title,body,created_at) VALUES(?,?,?,?,?)`), newID(), userID, notificationTitle, body, stamp); err != nil {
-				users.Close()
-				return err
-			}
-		}
-		if err := users.Err(); err != nil {
-			users.Close()
-			return err
-		}
-		users.Close()
-		if err := s.enqueueTemplateTx(r.Context(), tx, mailConfig, "announcement", id, title, "", recipients, map[string]string{"meetingDetails": body}); err != nil {
 			return err
 		}
 		return txAudit(s.store, r, tx, u, "CREATE", "Announcement", id, map[string]any{"type": typ, "targetRoles": targetRoles, "targetDepartmentCount": len(targetDepartments)})
@@ -373,7 +324,60 @@ func (s *Server) announcementsCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "Gagal menyimpan pengumuman", nil)
 		return
 	}
+	// Delivery side effects must not roll back publication. Report the publish
+	// as successful once the announcement and audit record are committed.
+	go s.deliverAnnouncement(context.Background(), u.ID, id, typ, title, body, stamp, targetRoles, targetDepartments)
 	writeJSON(w, 201, announcementJSON(id, typ, title, body, sql.NullString{String: key, Valid: key != ""}, sql.NullString{String: mime, Valid: mime != ""}, stamp, sql.NullString{String: expiresText, Valid: expiresText != ""}))
+}
+
+func (s *Server) deliverAnnouncement(ctx context.Context, creatorID, id, typ, title, body, stamp string, roles, departments []string) {
+	notificationTitle := title
+	if strings.Contains(strings.ToLower(title), "penting") || strings.Contains(strings.ToLower(title), "urgent") || strings.Contains(strings.ToLower(title), "darurat") {
+		notificationTitle = "PENTING: " + title
+	}
+	users, err := s.store.DB().QueryContext(ctx, s.store.Q(`SELECT id,email,role,department_id FROM users WHERE active=1 AND id<>?`), creatorID)
+	if err != nil {
+		log.Printf("announcement delivery recipients failed (id=%s): %v", id, err)
+		return
+	}
+	type recipient struct{ id, email string }
+	recipients := []recipient{}
+	for users.Next() {
+		var item recipient
+		var role string
+		var departmentID sql.NullString
+		if err := users.Scan(&item.id, &item.email, &role, &departmentID); err != nil {
+			users.Close()
+			log.Printf("announcement delivery scan failed (id=%s): %v", id, err)
+			return
+		}
+		if announcementTargetsMatch(role, departmentID.String, roles, departments) {
+			recipients = append(recipients, item)
+		}
+	}
+	if err := users.Err(); err != nil {
+		users.Close()
+		log.Printf("announcement delivery rows failed (id=%s): %v", id, err)
+		return
+	}
+	users.Close()
+	mailRecipients := make([]string, 0, len(recipients))
+	for _, item := range recipients {
+		mailRecipients = append(mailRecipients, item.email)
+		if _, err := s.store.Exec(ctx, `INSERT INTO notifications(id,user_id,title,body,created_at) VALUES(?,?,?,?,?)`, newID(), item.id, notificationTitle, body, stamp); err != nil {
+			log.Printf("announcement notification failed (id=%s): %v", id, err)
+		}
+	}
+	cfg, err := s.loadMailConfigContext(ctx)
+	if err != nil {
+		log.Printf("announcement email config failed (id=%s): %v", id, err)
+		return
+	}
+	if err := s.store.WithTx(ctx, func(tx *sql.Tx) error {
+		return s.enqueueTemplateTx(ctx, tx, cfg, "announcement", id, title, "", mailRecipients, map[string]string{"meetingDetails": body})
+	}); err != nil {
+		log.Printf("announcement email enqueue failed (id=%s): %v", id, err)
+	}
 }
 
 func valueOrEmpty(v *string) string {

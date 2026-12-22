@@ -1769,7 +1769,7 @@ func (s *Server) documentDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) publicAnnouncements(r *http.Request) ([]any, error) {
-	rows, err := s.store.DB().QueryContext(r.Context(), s.store.Q(`SELECT id,type,title,body,image_storage_key,published_at,expires_at,target_roles,target_department_ids FROM announcements WHERE expires_at IS NULL OR expires_at>? ORDER BY published_at DESC LIMIT 1000`), now())
+	rows, err := s.store.DB().QueryContext(r.Context(), s.store.Q(`SELECT id,type,title,body,image_storage_key,published_at,expires_at,coalesce(target_roles,'[]'),coalesce(target_department_ids,'[]') FROM announcements WHERE expires_at IS NULL OR expires_at>? ORDER BY published_at DESC LIMIT 1000`), now())
 	if err != nil {
 		return nil, err
 	}
@@ -1782,11 +1782,9 @@ func (s *Server) publicAnnouncements(r *http.Request) ([]any, error) {
 		if err := rows.Scan(&id, &typ, &title, &body, &image, &published, &expiry, &targetRoles, &targetDepartments); err != nil {
 			return nil, err
 		}
-		if targetDepartments != "[]" {
-			continue
-		}
 		roles := decodeList(targetRoles)
-		if len(roles) != 0 && !(len(roles) == 4 && containsString(roles, "ADMIN") && containsString(roles, "APPROVER") && containsString(roles, "ORGANIZER") && containsString(roles, "PARTICIPANT")) {
+		departments := decodeList(targetDepartments)
+		if !announcementPublicAudience(roles, departments) {
 			continue
 		}
 		var imageURL any
