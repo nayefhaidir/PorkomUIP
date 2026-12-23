@@ -1,5 +1,7 @@
 "use client";
 
+import { apiFetch } from "@/lib/api-client";
+
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { CalendarDays, Check, ChevronRight, FileUp } from "lucide-react";
 import { showToast } from "@/lib/client-notifications";
@@ -55,12 +57,12 @@ export default function MeetingRequestForm() {
   }, []);
   useEffect(() => {
     let live = true;
-    Promise.all([fetch("/api/rooms?active=true&pageSize=100").then(r => r.json()), fetch("/api/departments").then(r => r.json())])
+    Promise.all([apiFetch("/api/rooms?active=true&pageSize=100").then(r => r.json()), apiFetch("/api/departments").then(r => r.json())])
       .then(([r, d]) => { if (!live) return; const roomItems: Room[] = r.items ?? []; const deptItems: Department[] = Array.isArray(d) ? d : d.items ?? []; const params = new URLSearchParams(window.location.search); setRooms(roomItems); setDepartments(deptItems); setLookupsLoaded(true); if (!departmentId && deptItems.length) setDepartmentId(deptItems[0].id); if (!params.get("roomId")) setRoomId(roomItems.find(room => room.kind === "PHYSICAL")?.id ?? ""); if (!params.get("onlineResourceId")) setOnlineResourceId(roomItems.find(room => room.kind === "ONLINE")?.id ?? ""); })
       .catch(() => { setLookupsLoaded(true); const message="Data ruangan atau peserta gagal dimuat. Muat ulang halaman.";setError(message);showToast("Data form gagal dimuat",message,"error"); });
     return () => { live = false; };
   }, []);
-  useEffect(() => { let live = true; setLoadingUsers(true); const query = new URLSearchParams({ page: "1", pageSize: "100", ...(userQuery ? { q: userQuery } : {}) }); fetch("/api/users?" + query).then(response => response.json()).then(data => { if (!live) return; if (!Array.isArray(data.items)) throw new Error("Daftar peserta gagal dimuat."); setUsers(data.items); setUserTotal(data.total ?? data.items.length); setUserPage(1); }).catch(() => { if (live) {const message="Daftar peserta gagal dimuat. Coba cari ulang atau muat ulang halaman.";setError(message);showToast("Pencarian peserta gagal",message,"error");} }).finally(() => { if (live) setLoadingUsers(false); }); return () => { live = false; }; }, [userQuery]);
+  useEffect(() => { let live = true; setLoadingUsers(true); const query = new URLSearchParams({ page: "1", pageSize: "100", ...(userQuery ? { q: userQuery } : {}) }); apiFetch("/api/users?" + query).then(response => response.json()).then(data => { if (!live) return; if (!Array.isArray(data.items)) throw new Error("Daftar peserta gagal dimuat."); setUsers(data.items); setUserTotal(data.total ?? data.items.length); setUserPage(1); }).catch(() => { if (live) {const message="Daftar peserta gagal dimuat. Coba cari ulang atau muat ulang halaman.";setError(message);showToast("Pencarian peserta gagal",message,"error");} }).finally(() => { if (live) setLoadingUsers(false); }); return () => { live = false; }; }, [userQuery]);
   useEffect(() => { setChecked(false); setCheckedKey(""); }, [date, start, end, method, roomId, onlineResourceId, outsideOffice, externalLocation,breakoutRoomCount]);
 
   async function checkAvailability() {
@@ -70,7 +72,7 @@ export default function MeetingRequestForm() {
     if ((method !== "ONLINE" && !roomId && !(outsideOffice && externalLocation.trim())) || (method !== "OFFLINE" && !onlineResourceId)) { const message="Pilih ruang atau lengkapi lokasi luar kantor sesuai metode rapat.";setAvailabilityError(message);showToast("Lokasi belum lengkap",message,"error");return; }
     try {
       const from = date + "T00:00:00+07:00", to = date + "T23:59:59+07:00";
-      const response = await fetch("/api/availability?from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to));
+      const response = await apiFetch("/api/availability?from=" + encodeURIComponent(from) + "&to=" + encodeURIComponent(to));
       const payload = await response.json(); if (!response.ok) throw new Error(payload.error || "Pengecekan jadwal gagal.");
       const all: Booking[] = payload.rooms?.flatMap((item: { id: string; kind: "PHYSICAL" | "ONLINE"; meetings?: Booking[]; onlineMeetings?: Booking[] }) => {
         const linked = item.kind === "ONLINE" ? item.onlineMeetings ?? [] : item.meetings ?? [];
@@ -108,7 +110,7 @@ export default function MeetingRequestForm() {
     if (step === 0) { const issue = validate(); if (issue) { setError(issue);showToast("Data belum lengkap",issue,"error"); return; } setStep(1); return; }
     if (step === 1) { setStep(2); return; } if (step !== 2) return; setSaving(true);
     try {
-      const response = await fetch("/api/meetings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      const response = await apiFetch("/api/meetings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         title: title.trim(), description, startAt: date + "T" + start + ":00+07:00", endAt: date + "T" + end + ":00+07:00", method, isConfidential, allowParticipantOverlap, guestCategory, departmentId, attendeeIds, attendeeDepartmentIds, manualGuests,
         expectedParticipants: participants, roomId: method === "ONLINE" || outsideOffice ? null : roomId, onlineResourceId: method === "OFFLINE" ? null : onlineResourceId,
         onlineUrl: onlineUrl || null, externalLocation: externalLocation.trim() || null, breakoutRoomCount,zoomBreakoutRoomIds:zoomBreakoutIds, requirements: requirements.map(type => ({ type, ...(type === "EXTRA_CHAIRS" ? { detail: chairCount ? `${chairCount} kursi` : undefined } : {}) })),
@@ -117,7 +119,7 @@ export default function MeetingRequestForm() {
       const payload = await response.json(); if (!response.ok) throw new Error(payload.error || "Pengajuan rapat gagal disimpan.");
       let uploadWarning="";for (const type of ["SUPPORTING"]) {
         const file = files[type]; if (!file) continue; const data = new FormData(); data.set("file", file); data.set("documentType", type);
-        const upload = await fetch("/api/meetings/" + payload.id + "/documents", { method: "POST", body: data });
+        const upload = await apiFetch("/api/meetings/" + payload.id + "/documents", { method: "POST", body: data });
         if (!upload.ok) { const result = await upload.json().catch(() => ({})); uploadWarning="Rapat berhasil diajukan, dokumen " + file.name + " gagal diunggah: " + (result.error ?? "unggah melalui detail rapat");setError(uploadWarning); }
       }
       setCreatedNumber(payload.meetingNumber); setStep(3);showToast(uploadWarning?"Pengajuan terkirim dengan catatan":"Pengajuan rapat terkirim",uploadWarning||`Nomor pengajuan ${payload.meetingNumber}. Menunggu persetujuan.`,uploadWarning?"error":"success");
@@ -127,8 +129,8 @@ export default function MeetingRequestForm() {
   const getRequirement = (key: string) => requirementsList.find(item => item[0] === key)?.[1] ?? key;
   const fileField = (type: string, label: string) => <label className="upload-box" key={type}><FileUp size={18}/><strong>{label}</strong><small>{files[type]?.name ?? "Pilih berkas · maks. 10 MB"}</small><input type="file" accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" onChange={e => setFiles(v => ({ ...v, [type]: e.target.files?.[0] ?? null }))}/></label>;
   const addManualGuest = () => { if (guestName.trim().length < 2) { setError("Nama tamu manual minimal 2 karakter."); return; } if (guestEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) { setError("Format email tamu tidak valid."); return; } setManualGuests(items => [...items, { name: guestName.trim(), ...(guestEmail ? { email: guestEmail.trim() } : {}), ...(guestOrganization.trim() ? { organization: guestOrganization.trim() } : {}) }]); setGuestName(""); setGuestEmail(""); setGuestOrganization(""); setError(""); };
-  async function loadMoreUsers() { const nextPage = userPage + 1; setLoadingUsers(true); try { const query = new URLSearchParams({ page: String(nextPage), pageSize: "100", ...(userQuery ? { q: userQuery } : {}) }); const response = await fetch("/api/users?" + query); const data = await response.json(); if (!response.ok) throw new Error(data.error ?? "Gagal memuat peserta."); setUsers(items => [...items, ...data.items]); setUserPage(nextPage); } catch (e) { setError(e instanceof Error ? e.message : "Gagal memuat peserta."); } finally { setLoadingUsers(false); } }
-  async function toggleDepartmentGroup(id:string,checked:boolean){setAttendeeDepartmentIds(items=>checked?[...new Set([...items,id])]:items.filter(item=>item!==id));if(checked&&!groupCounts[id]){try{const response=await fetch(`/api/users?departmentId=${encodeURIComponent(id)}&pageSize=1`);const data=await response.json();if(!response.ok)throw new Error(data.error);setGroupCounts(items=>({...items,[id]:data.total??0}))}catch(e){setError(e instanceof Error?e.message:"Gagal memuat anggota bidang.")}}}
+  async function loadMoreUsers() { const nextPage = userPage + 1; setLoadingUsers(true); try { const query = new URLSearchParams({ page: String(nextPage), pageSize: "100", ...(userQuery ? { q: userQuery } : {}) }); const response = await apiFetch("/api/users?" + query); const data = await response.json(); if (!response.ok) throw new Error(data.error ?? "Gagal memuat peserta."); setUsers(items => [...items, ...data.items]); setUserPage(nextPage); } catch (e) { setError(e instanceof Error ? e.message : "Gagal memuat peserta."); } finally { setLoadingUsers(false); } }
+  async function toggleDepartmentGroup(id:string,checked:boolean){setAttendeeDepartmentIds(items=>checked?[...new Set([...items,id])]:items.filter(item=>item!==id));if(checked&&!groupCounts[id]){try{const response=await apiFetch(`/api/users?departmentId=${encodeURIComponent(id)}&pageSize=1`);const data=await response.json();if(!response.ok)throw new Error(data.error);setGroupCounts(items=>({...items,[id]:data.total??0}))}catch(e){setError(e instanceof Error?e.message:"Gagal memuat anggota bidang.")}}}
   const summary = <section className="panel request-summary"><div className="panel-head"><h2>Ringkasan Pengajuan</h2></div><dl>
     <div><dt>Judul Rapat</dt><dd>{title || "Belum diisi"}</dd></div><div><dt>Bidang</dt><dd>{department?.name ?? "—"}</dd></div>
     <div><dt>Tanggal &amp; Waktu</dt><dd>{date ? idDate(date + "T12:00:00+07:00") + ", " + start + "–" + end + " (" + duration + ")" : "—"}</dd></div>

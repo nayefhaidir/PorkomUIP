@@ -1,5 +1,7 @@
 "use client";
 
+import { apiFetch } from "@/lib/api-client";
+
 import { useEffect, useState, type FormEvent } from "react";
 import { Mail, RotateCcw, Send, ShieldCheck } from "lucide-react";
 import { showToast } from "@/lib/client-notifications";
@@ -111,8 +113,8 @@ export default function EmailSettings() {
 
   async function load() {
     const [configResponse, queueResponse] = await Promise.all([
-      fetch("/api/email/config", { cache: "no-store" }),
-      fetch("/api/email/outbox?status=FAILED&pageSize=50", { cache: "no-store" }),
+      apiFetch("/api/email/config", { cache: "no-store" }),
+      apiFetch("/api/email/outbox?status=FAILED&pageSize=50", { cache: "no-store" }),
     ]);
     const [config, queue] = await Promise.all([
       responseData<EmailSettingsData>(configResponse, "Konfigurasi email gagal dimuat."),
@@ -151,7 +153,7 @@ export default function EmailSettings() {
 
   async function saveCurrentConfiguration() {
     if (!data) throw new Error("Konfigurasi email belum selesai dimuat.");
-    const response = await fetch("/api/email/config", {
+    const response = await apiFetch("/api/email/config", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -184,7 +186,7 @@ export default function EmailSettings() {
     setErrorReference("");
     try {
       if (path === "/api/email/test") await saveCurrentConfiguration();
-      const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const response = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       const result = await responseData(response, "Operasi email gagal.");
       const message = typeof result.message === "string" ? result.message : `${result.requeued ?? 0} email gagal dijadwalkan ulang.`;
       showToast("Operasi email selesai", message);

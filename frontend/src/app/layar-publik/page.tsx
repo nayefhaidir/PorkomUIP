@@ -1,4 +1,6 @@
 "use client";
+
+import { apiFetch } from "@/lib/api-client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarDays, Clock3, MapPin, Building2, Maximize2, Minimize2, Megaphone, Radio, ChevronLeft, ChevronRight } from "lucide-react";
 type Meeting = { id: string; title: string; startAt: string; endAt: string; method: string; department: { name: string }; room: { name: string } | null; onlineResource: { name: string } | null };
@@ -16,7 +18,7 @@ export default function PublicScreen() {
   const [announcementOffset, setAnnouncementOffset] = useState(0);
   const [agendaPage,setAgendaPage]=useState(0);
   const refresh = useCallback(async () => {
-    try { const response = await fetch("/api/public/schedule", { cache: "no-store" }); if (!response.ok) throw new Error("feed"); setFeed(await response.json()); setError(false); }
+    try { const response = await apiFetch("/api/public/schedule", { cache: "no-store" }); if (!response.ok) throw new Error("feed"); setFeed(await response.json()); setError(false); }
     catch { setError(true); }
   }, []);
   useEffect(() => {

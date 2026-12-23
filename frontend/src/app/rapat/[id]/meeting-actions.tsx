@@ -1,4 +1,6 @@
 "use client";
+
+import { apiFetch } from "@/lib/api-client";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2, UploadCloud } from "lucide-react";
@@ -11,7 +13,7 @@ export function MeetingActions({ id, status, canReview, canCancel, canDelete }: 
   async function act(action: string, reason?: string) {
     setBusy(true);
     try {
-      const response = await fetch(`/api/meetings/${id}/workflow`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...(reason ? { reason } : {}) }) });
+      const response = await apiFetch(`/api/meetings/${id}/workflow`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, ...(reason ? { reason } : {}) }) });
       const data = await response.json();
       if (!response.ok) { const message=data.error??"Aksi gagal";showToast("Perubahan rapat gagal",message,"error");return; }
       showToast("Status rapat diperbarui",`Aksi ${action} berhasil diproses.`);
@@ -23,7 +25,7 @@ export function MeetingActions({ id, status, canReview, canCancel, canDelete }: 
     if (!window.confirm("Hapus rapat ini secara permanen? Jadwal dan dokumen rapat akan dihapus, sedangkan log audit tetap disimpan.")) return;
     setDeleting(true);
     try {
-      const response = await fetch(`/api/meetings/${id}`, { method: "DELETE" });
+      const response = await apiFetch(`/api/meetings/${id}`, { method: "DELETE" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) { const message=data.error??"Rapat gagal dihapus.";showToast("Rapat gagal dihapus",message,"error");return; }
       showToast("Rapat dihapus",data.cleanupPending?"Rapat terhapus; sebagian berkas perlu pembersihan oleh administrator.":"Rapat dan dokumen terkait berhasil dihapus. Log audit tetap tersimpan.");
@@ -45,7 +47,7 @@ export function DocumentUpload({ id, allowed, afterMeeting }: { id: string; allo
     event.preventDefault(); setBusy(true);
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch(`/api/meetings/${id}/documents`, { method: "POST", body: form });
+      const response = await apiFetch(`/api/meetings/${id}/documents`, { method: "POST", body: form });
       const data = await response.json();
       if (!response.ok) { const message=data.error??"Upload gagal";showToast("Dokumen gagal diunggah",message,"error");return; }
       showToast("Dokumen berhasil diunggah",`${data.filename??"Dokumen rapat"} sudah tersimpan.`);

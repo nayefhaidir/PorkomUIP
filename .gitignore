@@ -1,7 +1,11 @@
 node_modules
 .next
+/frontend/out
 .env
+.env.*
+!.env.example
 .mail-encryption.env
+.mail-encryption.env.*
 coverage
 uploads/
 /backend/data/

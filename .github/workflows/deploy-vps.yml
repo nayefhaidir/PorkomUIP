@@ -1,0 +1,58 @@
+name: Deploy Go API to VPS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - docker-compose.yml
+      - docker-compose.sqlite.yml
+      - scripts/deploy.sh
+      - .github/workflows/deploy-vps.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-vps-main
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate deployment settings
+        env:
+          VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH }}
+          VPS_SSH_HOST: ${{ vars.VPS_SSH_HOST }}
+          VPS_SSH_USER: ${{ vars.VPS_SSH_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          test -n "$VPS_DEPLOY_PATH"
+          test -n "$VPS_SSH_HOST"
+          test -n "$VPS_SSH_USER"
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_SSH_KNOWN_HOSTS"
+          case "$VPS_DEPLOY_PATH" in /*) ;; *) echo "VPS_DEPLOY_PATH must be absolute" >&2; exit 1 ;; esac
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_SSH_KNOWN_HOSTS: ${{ secrets.VPS_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+      - name: Pull and deploy on VPS
+        env:
+          VPS_DEPLOY_PATH: ${{ vars.VPS_DEPLOY_PATH }}
+          VPS_SSH_HOST: ${{ vars.VPS_SSH_HOST }}
+          VPS_SSH_USER: ${{ vars.VPS_SSH_USER }}
+          VPS_SSH_PORT: ${{ vars.VPS_SSH_PORT }}
+        run: |
+          encoded_path=$(printf '%s' "$VPS_DEPLOY_PATH" | base64 -w 0)
+          ssh -i ~/.ssh/deploy_key -p "${VPS_SSH_PORT:-22}" -o IdentitiesOnly=yes "$VPS_SSH_USER@$VPS_SSH_HOST" \
+            "path=\$(printf '%s' '$encoded_path' | base64 -d); cd \"\$path\" && git fetch origin main && git checkout main && git pull --ff-only origin main && sh scripts/deploy.sh postgres"

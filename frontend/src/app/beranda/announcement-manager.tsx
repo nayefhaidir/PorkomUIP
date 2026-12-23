@@ -1,5 +1,7 @@
 "use client";
 
+import { apiFetch } from "@/lib/api-client";
+
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Image as ImageIcon, Megaphone, Pencil, Plus, Trash2, X } from "lucide-react";
@@ -11,13 +13,13 @@ export default function AnnouncementManager({ initial, canManage, category = "GE
   const [items, setItems] = useState(initial), [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(""), [editing,setEditing]=useState<Announcement|null>(null), [deleting,setDeleting]=useState<Announcement|null>(null),[selected,setSelected]=useState<Announcement|null>(null),[audienceDepartments,setAudienceDepartments]=useState<{id:string;name:string}[]>([]);
   const autoOpened = useRef(false);
   const router = useRouter();
-  useEffect(()=>{if(!open||!canManage)return;void fetch("/api/departments").then(async response=>{const result=await response.json();if(!response.ok)throw new Error(result.error??"Daftar bidang gagal dimuat.");setAudienceDepartments(result)}).catch(cause=>setError(cause instanceof Error?cause.message:"Daftar bidang gagal dimuat."))},[open,canManage]);
+  useEffect(()=>{if(!open||!canManage)return;void apiFetch("/api/departments").then(async response=>{const result=await response.json();if(!response.ok)throw new Error(result.error??"Daftar bidang gagal dimuat.");setAudienceDepartments(result)}).catch(cause=>setError(cause instanceof Error?cause.message:"Daftar bidang gagal dimuat."))},[open,canManage]);
   useEffect(()=>{if(autoOpenFirstItem&&!autoOpened.current&&items[0]){autoOpened.current=true;setSelected(items[0])}},[autoOpenFirstItem,items]);
   useEffect(()=>{if(!selected)return;const previous=document.body.style.overflow;document.body.style.overflow="hidden";const close=(event:KeyboardEvent)=>{if(event.key==="Escape"){setSelected(null);onModalClose?.()}};window.addEventListener("keydown",close);return()=>{document.body.style.overflow=previous;window.removeEventListener("keydown",close)}},[selected,onModalClose]);
   async function request(url: string, method: string, body?: unknown) {
     setBusy(true); setError("");
     try {
-      const multipart=body instanceof FormData;const response = await fetch(url, { method, headers: body&&!multipart ? { "Content-Type": "application/json" } : undefined, body: body ? multipart?body:JSON.stringify(body) : undefined });
+      const multipart=body instanceof FormData;const response = await apiFetch(url, { method, headers: body&&!multipart ? { "Content-Type": "application/json" } : undefined, body: body ? multipart?body:JSON.stringify(body) : undefined });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error ?? "Operasi pengumuman gagal.");
       if (method === "POST") setItems(current => [result, ...current].slice(0, 10));

@@ -1,5 +1,7 @@
 "use client";
 
+import { apiFetch } from "@/lib/api-client";
+
 import { useCallback, useEffect, useState } from "react";
 import { Archive, ClipboardList, RefreshCw, Shield, Trash2 } from "lucide-react";
 import { showToast } from "@/lib/client-notifications";
@@ -13,7 +15,7 @@ export default function AuditLogManager() {
   const load = useCallback(async (targetPage = 1, targetCategory = category) => {
     setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/audit-logs?category=${targetCategory}&page=${targetPage}&pageSize=${pageSize}`, { cache: "no-store" });
+      const response = await apiFetch(`/api/audit-logs?category=${targetCategory}&page=${targetPage}&pageSize=${pageSize}`, { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Log gagal dimuat.");
       setItems(data.items ?? []); setTotal(data.total ?? 0); setPage(targetPage);
@@ -27,7 +29,7 @@ export default function AuditLogManager() {
     if (!window.confirm("Hapus log sistem yang berusia lebih dari 365 hari? Log rapat tidak akan dihapus.")) return;
     setBusy(true);
     try {
-      const response = await fetch("/api/audit-logs", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmation: "HAPUS LOG LAMA" }) });
+      const response = await apiFetch("/api/audit-logs", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirmation: "HAPUS LOG LAMA" }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Log lama gagal dibersihkan.");
       showToast("Retensi log dijalankan", `${data.deleted} log sistem lama dihapus. Riwayat rapat tetap disimpan.`);

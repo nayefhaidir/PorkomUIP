@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint src tests",
     "test:api": "node tests/api-smoke.mjs",
-    "test:unit": "tsx --test tests/*.test.ts"
+    "test:unit": "tsx --test tests/*.test.ts",
+    "build:static": "STATIC_EXPORT=true next build"
   },
   "dependencies": {
     "jose": "^6.1.0",

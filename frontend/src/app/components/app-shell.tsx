@@ -1,5 +1,7 @@
 "use client";
 
+import { apiFetch } from "@/lib/api-client";
+
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Home, CalendarDays, PlusCircle, ChartColumn, Building2, Search, Bell, ChevronDown, Menu, X, LogOut, UserRound, Settings, BellRing, FileText, AlertTriangle } from "lucide-react";
@@ -30,7 +32,7 @@ export function AppShell({ children, user, publicMode = false }: { children: Rea
 
   async function checkApiAvailability() {
     try {
-      const response = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      const response = await apiFetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(5000) });
       setApiUnavailable(!response.ok);
       if (response.ok) {
         setApiDiagnostic(null);
@@ -101,7 +103,7 @@ export function AppShell({ children, user, publicMode = false }: { children: Rea
     let latestId: string | null = null;
     const load = async () => {
       try {
-        const response = await fetch("/api/notifications?pageSize=1", { cache: "no-store" });
+        const response = await apiFetch("/api/notifications?pageSize=1", { cache: "no-store" });
         if (response.ok) {
           const data = await response.json();
           if (!live) return;
@@ -146,7 +148,7 @@ export function AppShell({ children, user, publicMode = false }: { children: Rea
     if (loggingOut) return;
     setLoggingOut(true);
     try {
-      const response = await fetch("/api/auth/logout", { method: "POST" });
+      const response = await apiFetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("Sesi gagal ditutup. Silakan coba lagi.");
       setMenu(false);
       setDrawer(false);

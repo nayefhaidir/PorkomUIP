@@ -1,10 +1,10 @@
-import { PageFrame, PageTitle } from "@/app/components/page-frame";
+"use client";
+import { useEffect, useState } from "react";
+import { AppShell } from "@/app/components/app-shell";
+import { apiFetch, apiItems } from "@/lib/api-client";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, MapPin, UsersRound } from "lucide-react";
-import { currentUser, hasPageAccess } from "@/lib/auth";
-import { goApiFetch, goApiItems } from "@/lib/go-api";
 import type { CSSProperties } from "react";
 
-export const dynamic = "force-dynamic";
 type MeetingMethod = "OFFLINE" | "ONLINE" | "HYBRID";
 type MeetingStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "COMPLETED";
 type Department = { id: string; name: string; shortName: string; color: string };
@@ -35,52 +35,25 @@ type CalendarMeeting = {
 const dateKey = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
 const timeLabel = (date: Date) => new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
 
-export default async function CalendarPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const auth = await currentUser();
-  const canRequest = Boolean(auth&&hasPageAccess(auth.user,"pengajuan",auth.user.role==="ADMIN"||auth.user.role==="ORGANIZER"));
-  const params = await searchParams;
-  const currentMonth = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date());
-  const selected = params.month && /^\d{4}-\d\d$/.test(params.month) ? params.month : currentMonth;
-  const view = ["month", "week", "day", "agenda"].includes(params.view ?? "") ? params.view! : "month";
-  const [year, month] = selected.split("-").map(Number);
-  const from = new Date(Date.UTC(year, month - 1, 1) - 7 * 3600000);
-  const to = new Date(Date.UTC(year, month, 1) - 7 * 3600000);
-  const q = params.q?.trim();
-  const departmentId = params.departmentId;
-  const roomId = params.roomId;
-  const method = ["OFFLINE", "ONLINE", "HYBRID"].includes(params.method ?? "") ? params.method as MeetingMethod : undefined;
-  const range = new URLSearchParams({ from: from.toISOString(), to: new Date(to.getTime() - 1).toISOString() });
-  let rawItems: Record<string, unknown>[];
-  let departments: Department[];
-  if (auth) {
-    const [meetings, departmentsResult] = await Promise.all([
-      goApiItems<Record<string, unknown>>("meetings", range),
-      goApiFetch<Department[]>("departments"),
-    ]);
-    rawItems = meetings;
-    departments = departmentsResult;
-  } else {
-    const publicQuery = new URLSearchParams(range);
-    if (departmentId) publicQuery.set("departmentId", departmentId);
-    if (method) publicQuery.set("method", method);
-    if (roomId) publicQuery.set("roomId", roomId);
-    if (q) publicQuery.set("q", q);
-    const schedule = await goApiFetch<{ meetings: Record<string, unknown>[]; departments: Department[] }>(`public/schedule?${publicQuery}`);
-    rawItems = schedule.meetings;
-    departments = schedule.departments;
-  }
-  const allowedStatuses = auth ? new Set<MeetingStatus>(["SUBMITTED", "APPROVED", "COMPLETED"]) : new Set<MeetingStatus>(["APPROVED"]);
-  const items = rawItems.map(item => ({
-    ...item,
-    startAt: new Date(String(item.startAt)),
-    endAt: new Date(String(item.endAt)),
-  } as unknown as CalendarMeeting))
-    .filter(item => allowedStatuses.has(item.status))
-    .filter(item => !departmentId || item.department.id === departmentId)
-    .filter(item => !method || item.method === method)
-    .filter(item => !roomId || item.room?.id === roomId || item.onlineResource?.id === roomId)
-    .filter(item => !q || [item.title, item.department.name, item.room?.name, item.onlineResource?.name].some(value => value?.toLocaleLowerCase().includes(q.toLocaleLowerCase())))
-    .sort((a, b) => a.startAt.getTime() - b.startAt.getTime());
+export default function CalendarPage() {
+  const [params,setParams]=useState<Record<string,string|undefined>>({});
+  const [auth,setAuth]=useState<{user:{id:string;name:string;role:string;department:{name:string;shortName:string;color:string}|null;pageAccess:string[]}}|null>(null);
+  const [rawItems,setRawItems]=useState<Record<string,unknown>[]>([]);
+  const [departments,setDepartments]=useState<Department[]>([]);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState("");
+  useEffect(()=>{setParams(Object.fromEntries(new URLSearchParams(window.location.search)) as Record<string,string>)},[]);
+  const currentMonth=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit"}).format(new Date());
+  const selected=params.month&&/^\d{4}-\d\d$/.test(params.month)?params.month:currentMonth;
+  const [year,month]=selected.split("-").map(Number);
+  const from=new Date(Date.UTC(year,month-1,1)-7*3600000),to=new Date(Date.UTC(year,month,1)-7*3600000);
+  const q=params.q?.trim(),departmentId=params.departmentId,roomId=params.roomId;
+  const method=["OFFLINE","ONLINE","HYBRID"].includes(params.method??"")?params.method as MeetingMethod:undefined;
+  useEffect(()=>{let live=true;setLoading(true);void apiFetch("/api/auth/me").then(async response=>{let userData=null;if(response.ok)userData=await response.json();else if(response.status!==401)throw new Error("Sesi gagal diperiksa.");if(userData&&live)setAuth({user:userData});const range=new URLSearchParams({from:from.toISOString(),to:new Date(to.getTime()-1).toISOString()});let meetings:Record<string,unknown>[],deps:Department[];if(userData){const [items,dr]=await Promise.all([apiItems<Record<string,unknown>>("meetings",range),apiFetch("/api/departments")]);meetings=items;deps=await dr.json()}else{if(departmentId)range.set("departmentId",departmentId);if(method)range.set("method",method);if(roomId)range.set("roomId",roomId);if(q)range.set("q",q);const response=await apiFetch(`/api/public/schedule?${range}`);const data=await response.json();meetings=data.meetings??[];deps=data.departments??[]}if(live){setRawItems(meetings);setDepartments(deps);setLoading(false)}}).catch(cause=>{if(live){setError(cause instanceof Error?cause.message:"Kalender gagal dimuat.");setLoading(false)}});return()=>{live=false}},[selected,q,departmentId,roomId,method]);
+  const canRequest=Boolean(auth&&(auth.user.role==="ADMIN"||auth.user.role==="ORGANIZER"&&(auth.user.pageAccess.includes("__custom__")?auth.user.pageAccess.includes("pengajuan"):true)));
+  if(loading)return <p className="empty-state">Memuat kalender…</p>;if(error)return <p className="form-error">{error}</p>;
+  const view=["month","week","day","agenda"].includes(params.view??"")?params.view!:"month";
+  const items=rawItems.map(item=>({...item,startAt:new Date(String(item.startAt)),endAt:new Date(String(item.endAt))} as unknown as CalendarMeeting)).filter(item=>auth?["SUBMITTED","APPROVED","COMPLETED"].includes(item.status):item.status==="APPROVED").filter(item=>!departmentId||item.department.id===departmentId).filter(item=>!method||item.method===method).filter(item=>!roomId||item.room?.id===roomId||item.onlineResource?.id===roomId).filter(item=>!q||[item.title,item.department.name,item.room?.name,item.onlineResource?.name].some(value=>value?.toLocaleLowerCase().includes(q.toLocaleLowerCase()))).sort((a,b)=>a.startAt.getTime()-b.startAt.getTime());
   const mondayOffset = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
   const dayCount = new Date(Date.UTC(year, month, 0)).getUTCDate();
   const cellCount = Math.ceil((mondayOffset + dayCount) / 7) * 7;
@@ -96,8 +69,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const selectedMeeting = params.hideDetail === "1" ? undefined : items.find(item => item.id === params.meetingId) ?? items[0];
   const locationOptions = [...new Map(items.flatMap(item => [item.room, item.onlineResource].filter(Boolean).map(room => [room!.id, room!] as const))).values()];
 
-  return <PageFrame allowPublic>
-    <PageTitle title="Kalender Rapat" description="Lihat jadwal rapat berdasarkan bidang, lokasi, dan metode rapat." action={<div className="calendar-page-actions"><a className="secondary-button" href="/kalender-rapat"><CalendarDays size={15}/> Hari ini</a>{canRequest&&<a className="primary-link" href="/pengajuan-rapat">+ Ajukan Rapat</a>}</div>} />
+  return <AppShell publicMode={!auth} user={auth?{name:auth.user.name,role:auth.user.role,department:auth.user.department?.name??null,pageAccess:auth.user.pageAccess}:{name:"Pengunjung",role:"PUBLIC",department:null,pageAccess:["beranda","kalender"]}}><div className="page-content">
+    <div className="page-title"><div><h1>Kalender Rapat</h1><p>Lihat jadwal rapat berdasarkan bidang, lokasi, dan metode rapat.</p></div><div className="calendar-page-actions"><a className="secondary-button" href="/kalender-rapat"><CalendarDays size={15}/> Hari ini</a>{canRequest&&<a className="primary-link" href="/pengajuan-rapat/">+ Ajukan Rapat</a>}</div></div>
     <div className="calendar-workspace"><section className="panel calendar-page-panel">
       <div className="calendar-page-toolbar">
         <div className="calendar-page-month">
@@ -133,7 +106,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         })}</div>
       </div>}
       <div className="calendar-page-footer"><span><CalendarDays size={15}/> {items.length} agenda pada {monthLabel}</span><span><Clock3 size={14}/> Waktu ditampilkan dalam WIB</span></div>
-    </section><aside className="panel calendar-detail-panel"><div className="panel-head"><h2>Detail Rapat</h2><a href={`/kalender-rapat?month=${selected}&hideDetail=1`} aria-label="Tutup detail">×</a></div>{selectedMeeting ? <><span className="calendar-detail-status" style={{backgroundColor:`color-mix(in srgb, ${selectedMeeting.department.color} 13%, white)`,color:selectedMeeting.department.color}} title={selectedMeeting.department.name}>{selectedMeeting.department.shortName}</span><h3>{selectedMeeting.title}</h3>{auth?<><ul className="calendar-detail-facts"><li><CalendarDays/>{new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" }).format(selectedMeeting.startAt)}</li><li><Clock3/>{timeLabel(selectedMeeting.startAt)}–{timeLabel(selectedMeeting.endAt)} WIB</li><li><MapPin/>{selectedMeeting.room?.name ?? selectedMeeting.onlineResource?.name ?? selectedMeeting.externalLocation ?? "Rapat daring"}</li><li><UsersRound/>{selectedMeeting.expectedParticipants} peserta</li>{selectedMeeting.onlineResource&&<li><span className="calendar-detail-method">{selectedMeeting.breakoutRoomCount} breakout room terpakai dari {selectedMeeting.onlineResource.breakoutRooms}: {selectedMeeting.breakoutRooms.map(room=>room.name).join(", ")||"tidak digunakan"}</span></li>}<li><span className="calendar-detail-method">{selectedMeeting.method}</span></li></ul><hr/><h4>Agenda Rapat</h4><p>{selectedMeeting.description || "Tidak ada deskripsi agenda."}</p><hr/><h4>Kebutuhan Rapat</h4><ul className="calendar-detail-list">{selectedMeeting.requirements.length ? selectedMeeting.requirements.map(req => <li key={req.id}><span>✓</span>{req.type.replaceAll("_", " ")}</li>) : <li>Tidak ada kebutuhan khusus</li>}</ul><hr/><h4>Konsumsi</h4><ul className="calendar-detail-list">{selectedMeeting.consumptions.length ? selectedMeeting.consumptions.map(item => <li key={item.id}>{item.itemType.replaceAll("_", " ")} <b>{item.quantity} {item.unit}</b></li>) : <li>—</li>}</ul><hr/><h4>Evidence Rapat</h4><ul className="calendar-detail-list">{(["DOCUMENTATION", "MINUTES"] as const).map(type => { const doc = selectedMeeting.documents.find(item => item.documentType === type); return <li key={type}>{type === "MINUTES" ? "Notulensi" : "Dokumentasi"}<span>{doc ? "Diunggah" : "Belum diunggah"}</span></li>; })}</ul><a className="primary-link calendar-detail-link" href={`/rapat/${selectedMeeting.id}`}>Lihat Detail Lengkap</a></>:<ul className="calendar-detail-facts"><li><CalendarDays/>{new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" }).format(selectedMeeting.startAt)}</li><li><Clock3/>{timeLabel(selectedMeeting.startAt)}–{timeLabel(selectedMeeting.endAt)} WIB</li><li><MapPin/>{selectedMeeting.room?.name ?? selectedMeeting.onlineResource?.name ?? selectedMeeting.externalLocation ?? "Rapat daring"}</li><li><span className="calendar-detail-method">{selectedMeeting.method}</span></li>{selectedMeeting.onlineResource&&selectedMeeting.breakoutRooms.length>0&&<li><span className="calendar-detail-method">Breakout Zoom: {selectedMeeting.breakoutRooms.map(room=>room.name).join(", ")}</span></li>}</ul>}</> : <p className="empty-state">Pilih agenda untuk melihat detail rapat.</p>}</aside></div>
-    {items.length > 0 && <section className="panel calendar-agenda-list"><div className="panel-head"><h2>Agenda Bulan Ini</h2><span>{statuses.length} status rapat</span></div>{items.slice(0, 8).map(meeting => <a className="meeting-row department-color" style={{"--department-color":meeting.department.color} as CSSProperties} href={auth?`/rapat/${meeting.id}`:`/kalender-rapat?month=${selected}&meetingId=${meeting.id}`} key={meeting.id}><div className="meeting-date"><b>{new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit" }).format(meeting.startAt)}</b><small>{new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", month: "short" }).format(meeting.startAt)}</small></div><div className="meeting-main"><strong>{meeting.title}</strong><small title={meeting.department.name}>{meeting.department.shortName}{auth?` · ${meeting.organizer.name}`:""}</small><small><MapPin/> {meeting.room?.name ?? meeting.onlineResource?.name ?? "Rapat daring"}{auth&&<> <UsersRound/> {meeting.expectedParticipants} peserta</>}</small></div><div className="meeting-when">{timeLabel(meeting.startAt)} – {timeLabel(meeting.endAt)}<span className={`status ${meeting.status.toLowerCase()}`}>{meeting.status}</span></div></a>)}</section>}
-  </PageFrame>;
+    </section><aside className="panel calendar-detail-panel"><div className="panel-head"><h2>Detail Rapat</h2><a href={`/kalender-rapat?month=${selected}&hideDetail=1`} aria-label="Tutup detail">×</a></div>{selectedMeeting ? <><span className="calendar-detail-status" style={{backgroundColor:`color-mix(in srgb, ${selectedMeeting.department.color} 13%, white)`,color:selectedMeeting.department.color}} title={selectedMeeting.department.name}>{selectedMeeting.department.shortName}</span><h3>{selectedMeeting.title}</h3>{auth?<><ul className="calendar-detail-facts"><li><CalendarDays/>{new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" }).format(selectedMeeting.startAt)}</li><li><Clock3/>{timeLabel(selectedMeeting.startAt)}–{timeLabel(selectedMeeting.endAt)} WIB</li><li><MapPin/>{selectedMeeting.room?.name ?? selectedMeeting.onlineResource?.name ?? selectedMeeting.externalLocation ?? "Rapat daring"}</li><li><UsersRound/>{selectedMeeting.expectedParticipants} peserta</li>{selectedMeeting.onlineResource&&<li><span className="calendar-detail-method">{selectedMeeting.breakoutRoomCount} breakout room terpakai dari {selectedMeeting.onlineResource.breakoutRooms}: {selectedMeeting.breakoutRooms.map(room=>room.name).join(", ")||"tidak digunakan"}</span></li>}<li><span className="calendar-detail-method">{selectedMeeting.method}</span></li></ul><hr/><h4>Agenda Rapat</h4><p>{selectedMeeting.description || "Tidak ada deskripsi agenda."}</p><hr/><h4>Kebutuhan Rapat</h4><ul className="calendar-detail-list">{selectedMeeting.requirements.length ? selectedMeeting.requirements.map(req => <li key={req.id}><span>✓</span>{req.type.replaceAll("_", " ")}</li>) : <li>Tidak ada kebutuhan khusus</li>}</ul><hr/><h4>Konsumsi</h4><ul className="calendar-detail-list">{selectedMeeting.consumptions.length ? selectedMeeting.consumptions.map(item => <li key={item.id}>{item.itemType.replaceAll("_", " ")} <b>{item.quantity} {item.unit}</b></li>) : <li>—</li>}</ul><hr/><h4>Evidence Rapat</h4><ul className="calendar-detail-list">{(["DOCUMENTATION", "MINUTES"] as const).map(type => { const doc = selectedMeeting.documents.find(item => item.documentType === type); return <li key={type}>{type === "MINUTES" ? "Notulensi" : "Dokumentasi"}<span>{doc ? "Diunggah" : "Belum diunggah"}</span></li>; })}</ul><a className="primary-link calendar-detail-link" href={`/rapat/?id=${selectedMeeting.id}`}>Lihat Detail Lengkap</a></>:<ul className="calendar-detail-facts"><li><CalendarDays/>{new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" }).format(selectedMeeting.startAt)}</li><li><Clock3/>{timeLabel(selectedMeeting.startAt)}–{timeLabel(selectedMeeting.endAt)} WIB</li><li><MapPin/>{selectedMeeting.room?.name ?? selectedMeeting.onlineResource?.name ?? selectedMeeting.externalLocation ?? "Rapat daring"}</li><li><span className="calendar-detail-method">{selectedMeeting.method}</span></li>{selectedMeeting.onlineResource&&selectedMeeting.breakoutRooms.length>0&&<li><span className="calendar-detail-method">Breakout Zoom: {selectedMeeting.breakoutRooms.map(room=>room.name).join(", ")}</span></li>}</ul>}</> : <p className="empty-state">Pilih agenda untuk melihat detail rapat.</p>}</aside></div>
+    {items.length > 0 && <section className="panel calendar-agenda-list"><div className="panel-head"><h2>Agenda Bulan Ini</h2><span>{statuses.length} status rapat</span></div>{items.slice(0, 8).map(meeting => <a className="meeting-row department-color" style={{"--department-color":meeting.department.color} as CSSProperties} href={auth?`/rapat/?id=${meeting.id}`:`/kalender-rapat?month=${selected}&meetingId=${meeting.id}`} key={meeting.id}><div className="meeting-date"><b>{new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit" }).format(meeting.startAt)}</b><small>{new Intl.DateTimeFormat("id-ID", { timeZone: "Asia/Jakarta", month: "short" }).format(meeting.startAt)}</small></div><div className="meeting-main"><strong>{meeting.title}</strong><small title={meeting.department.name}>{meeting.department.shortName}{auth?` · ${meeting.organizer.name}`:""}</small><small><MapPin/> {meeting.room?.name ?? meeting.onlineResource?.name ?? "Rapat daring"}{auth&&<> <UsersRound/> {meeting.expectedParticipants} peserta</>}</small></div><div className="meeting-when">{timeLabel(meeting.startAt)} – {timeLabel(meeting.endAt)}<span className={`status ${meeting.status.toLowerCase()}`}>{meeting.status}</span></div></a>)}</section>}
+  </div></AppShell>;
 }

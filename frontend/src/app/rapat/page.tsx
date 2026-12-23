@@ -1,11 +1,11 @@
-import { notFound, redirect } from "next/navigation";
+"use client";
+import { useEffect,useState } from "react";
+import { useRouter } from "next/navigation";
+import { apiFetch } from "@/lib/api-client";
 import { CalendarDays, MapPin, UsersRound, Paperclip, Clock3, FileCheck2, ClipboardCheck, FileText } from "lucide-react";
-import { currentUser, hasPageAccess } from "@/lib/auth";
-import { PageFrame, PageTitle } from "@/app/components/page-frame";
-import { MeetingActions, DocumentUpload } from "./meeting-actions";
-import { GoApiError, goApiFetch } from "@/lib/go-api";
+import { AppShell } from "@/app/components/app-shell";
+import { MeetingActions, DocumentUpload } from "./[id]/meeting-actions";
 
-export const dynamic = "force-dynamic";
 type DocumentType = "SUPPORTING" | "DOCUMENTATION" | "MINUTES" | "ATTENDANCE_LIST";
 type MeetingDetailData = {
   id: string;
@@ -35,19 +35,12 @@ type MeetingDetailData = {
 const documentLabels: Record<DocumentType, string> = { SUPPORTING: "Dokumen pendukung", DOCUMENTATION: "Dokumentasi rapat", MINUTES: "Notulensi", ATTENDANCE_LIST: "Daftar hadir" };
 const documentIcons: Record<string, typeof Paperclip> = { SUPPORTING: Paperclip, DOCUMENTATION: FileCheck2, MINUTES: FileText, ATTENDANCE_LIST: ClipboardCheck };
 
-export default async function MeetingDetail({ params }: { params: Promise<{ id: string }> }) {
-  const auth = await currentUser();
-  if (!auth) redirect("/login");
-  const { id } = await params;
-  let meeting: MeetingDetailData;
-  try {
-    const result = await goApiFetch<Omit<MeetingDetailData, "startAt" | "endAt"> & { startAt: string; endAt: string }>(`meetings/${encodeURIComponent(id)}`);
-    meeting = { ...result, startAt: new Date(result.startAt), endAt: new Date(result.endAt) };
-  } catch (error) {
-    if (error instanceof GoApiError && error.status === 404) notFound();
-    throw error;
-  }
-  const manager = hasPageAccess(auth.user,"approval",auth.user.role === "ADMIN" || auth.user.role === "APPROVER" && (auth.user.department?.shortName ?? "").toUpperCase().includes("CSR"));
+export default function MeetingDetail() {
+  const router=useRouter();const[id,setId]=useState("");const[auth,setAuth]=useState<{user:{id:string;name:string;role:string;jobTitle:string|null;pageAccess:string[];department:{id:string;name:string;shortName:string;color:string}|null}}|null>(null);const[meeting,setMeeting]=useState<MeetingDetailData|null>(null);const[error,setError]=useState("");
+  useEffect(()=>setId(new URLSearchParams(window.location.search).get("id")??""),[]);
+  useEffect(()=>{if(!id)return;let live=true;void Promise.all([apiFetch("/api/auth/me"),apiFetch(`/api/meetings/${encodeURIComponent(id)}`)]).then(async([ur,mr])=>{if(ur.status===401){router.replace("/login/");return}const u=await ur.json(),m=await mr.json();if(!ur.ok||!mr.ok)throw new Error(m.error??"Rapat gagal dimuat.");if(live){setAuth({user:u});setMeeting({...m,startAt:new Date(m.startAt),endAt:new Date(m.endAt)})}}).catch(c=>{if(live)setError(c instanceof Error?c.message:"Rapat gagal dimuat.")});return()=>{live=false}},[id,router]);
+  if(error)return <p className="form-error">{error}</p>;if(!auth||!meeting)return <p className="empty-state">Memuat detail rapat…</p>;
+  const manager = (auth.user.role === "ADMIN" || auth.user.pageAccess.includes("approval") || auth.user.role === "APPROVER" && (auth.user.department?.shortName ?? "").toUpperCase().includes("CSR"));
   const allowed = manager || (auth.user.role === "ORGANIZER" && meeting.organizerId === auth.user.id);
   const afterMeeting = meeting.endAt <= new Date();
   const started = meeting.startAt <= new Date();
@@ -64,8 +57,8 @@ export default async function MeetingDetail({ params }: { params: Promise<{ id: 
   ];
   const workflowIndex = meeting.status === "COMPLETED" ? 6 : meeting.status === "APPROVED" ? afterMeeting ? 5 : started ? 4 : 3 : meeting.status === "SUBMITTED" ? 1 : 0;
   const workflowStopped = ["REJECTED", "CANCELLED"].includes(meeting.status);
-  return <PageFrame>
-    <PageTitle title={meeting.title} description="Detail rapat, peserta, persetujuan, dan bukti pelaksanaan." action={<a className="secondary-button" href="/kalender-rapat">Kembali ke kalender</a>} />
+  return <AppShell user={{name:auth.user.name,role:auth.user.role,department:auth.user.department?.name??null,pageAccess:auth.user.pageAccess}}><div className="page-content">
+    <div className="page-title"><div><h1>{meeting.title}</h1><p>Detail rapat, peserta, persetujuan, dan bukti pelaksanaan.</p></div><a className="secondary-button" href="/kalender-rapat/">Kembali ke kalender</a></div>
     <section className={`panel workflow-timeline${workflowStopped ? " workflow-stopped" : ""}`} aria-label="Siklus pengelolaan ruangan">
       <div className="panel-head"><div><h2>Siklus Pengelolaan Ruangan</h2><p>Pengajuan → Approval → Reservasi → Undangan → Pelaksanaan → Evidence → Penutupan Reservasi</p></div><span className={`status ${meeting.status.toLowerCase()}`}>{meeting.status}</span></div>
       <ol>{workflowSteps.map(([label, description], index) => <li key={label} className={index < workflowIndex || meeting.status === "COMPLETED" ? "complete" : index === workflowIndex ? "current" : ""}><span className="workflow-step-number">{index < workflowIndex || meeting.status === "COMPLETED" ? "✓" : index + 1}</span><div><strong>{label}</strong><small>{description}</small></div></li>)}</ol>
@@ -73,7 +66,7 @@ export default async function MeetingDetail({ params }: { params: Promise<{ id: 
     </section>
     <div className="detail-grid">
       <section className="panel detail-panel">
-        <div className="detail-heading"><span className={`status ${meeting.status.toLowerCase()}`}>{meeting.status}</span>{meeting.isConfidential&&<span className="confidential-badge">Rahasia</span>}{allowed && ["DRAFT", "SUBMITTED"].includes(meeting.status) && <a className="secondary-button" href={`/rapat/${meeting.id}/edit`}>Edit</a>}</div>
+        <div className="detail-heading"><span className={`status ${meeting.status.toLowerCase()}`}>{meeting.status}</span>{meeting.isConfidential&&<span className="confidential-badge">Rahasia</span>}{allowed && ["DRAFT", "SUBMITTED"].includes(meeting.status) && <a className="secondary-button" href={`/rapat/edit/?id=${meeting.id}`}>Edit</a>}</div>
         <div className="detail-facts">
           <p><CalendarDays/>{new Intl.DateTimeFormat("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" }).format(meeting.startAt)}</p>
           <p><Clock3/>{new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(meeting.startAt)} – {new Intl.DateTimeFormat("id-ID", { timeStyle: "short", timeZone: "Asia/Jakarta" }).format(meeting.endAt)} WIB</p>
@@ -97,5 +90,5 @@ export default async function MeetingDetail({ params }: { params: Promise<{ id: 
         </section>
       </aside>
     </div>
-  </PageFrame>;
+  </div></AppShell>;
 }

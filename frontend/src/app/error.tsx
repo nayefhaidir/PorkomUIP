@@ -1,5 +1,7 @@
 "use client";
 
+import { apiFetch } from "@/lib/api-client";
+
 import { useEffect, useState } from "react";
 import { AlertTriangle, Bug, Mail, Phone } from "lucide-react";
 
@@ -10,7 +12,7 @@ export default function ServiceError({ error, reset }: { error: Error & { digest
     setOccurredAt(new Date().toLocaleString("id-ID"));
     const timer = window.setInterval(async () => {
       try {
-        const response = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(5000) });
+        const response = await apiFetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(5000) });
         if (response.ok) window.location.reload();
       } catch {
         // The retry button remains available while the service is unreachable.

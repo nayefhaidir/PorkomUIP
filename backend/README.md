@@ -39,6 +39,14 @@ with deployment backups; do not rotate it after SMTP credentials are saved.
 For a standalone API process, provide `MAIL_ENCRYPTION_KEY` through the process
 environment or secret manager.
 
+For VPS deployment, keep `.env` and `.mail-encryption.env` on the VPS and outside
+Git. The root `.env.example` documents the Compose settings. Set
+`CORS_ALLOWED_ORIGINS` only for direct browser-to-API calls; leave it empty when
+Cloudflare Pages proxies same-origin `/api` requests. Use
+`SESSION_COOKIE_SAME_SITE=none` only for direct cross-site browser access over
+HTTPS, together with the exact origin allowlist. The optional GitHub Actions VPS
+workflow is documented in `frontend/README.md` and invokes the same deploy script.
+
 SMTP hostnames are resolved and pinned to a single IP before connection. Private
 and loopback targets are blocked by default to limit SSRF; set
 `SMTP_ALLOW_PRIVATE_NETWORK=true` only when connecting to a trusted internal

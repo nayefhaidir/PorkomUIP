@@ -1,4 +1,6 @@
 "use client";
+
+import { apiFetch } from "@/lib/api-client";
 import { type FormEvent, useState } from "react";
 import { LockKeyhole } from "lucide-react";
 export default function LoginPage() {
@@ -11,7 +13,7 @@ export default function LoginPage() {
     setError("");
     const form = new FormData(event.currentTarget);
     try {
-      const response = await fetch("/api/auth/login", {
+      const response = await apiFetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: form.get("email"), password: form.get("password") }),

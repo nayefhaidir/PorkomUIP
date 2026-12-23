@@ -1,11 +1,11 @@
-import { PageFrame, PageTitle } from "@/app/components/page-frame";
+"use client";
+import { useEffect,useState } from "react";
+import { useRouter } from "next/navigation";
+import { AppShell } from "@/app/components/app-shell";
+import { apiFetch } from "@/lib/api-client";
 import { Building2, CalendarDays, Camera, Clock3, FileText, UsersRound } from "lucide-react";
 import ReportControls from "./report-controls";
-import { currentUser } from "@/lib/auth";
-import { redirect } from "next/navigation";
-import { goApiFetch } from "@/lib/go-api";
 
-export const dynamic = "force-dynamic";
 type MeetingMethod = "OFFLINE" | "ONLINE" | "HYBRID";
 type MeetingStatus = "DRAFT" | "SUBMITTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "COMPLETED";
 const meetingMethods: MeetingMethod[] = ["OFFLINE", "ONLINE", "HYBRID"];
@@ -41,28 +41,13 @@ function Donut({ data, total, centerLabel }: { data: Slice[]; total: number; cen
   return <div className="report-donut" role="img" aria-label={data.map(item => item.label + ": " + item.value).join(", ")} style={{ background: stops.length ? "conic-gradient(" + stops.join(", ") + ")" : "#e8eef4" }}><div><strong>{total}</strong><small>{centerLabel}</small></div></div>;
 }
 
-export default async function ReportPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const auth = await currentUser();
-  if (!auth) redirect("/login");
-  if (auth.user.role === "PARTICIPANT") redirect("/beranda");
-  const p = await searchParams;
-  const jakartaNow = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).format(new Date());
-  const month = p.month && /^\d{4}-(0[1-9]|1[0-2])$/.test(p.month) ? p.month : jakartaNow;
-  const year = Number(month.slice(0, 4));
-  const departmentId = p.departmentId || undefined;
-  const method = p.method && ["OFFLINE", "ONLINE", "HYBRID"].includes(p.method) ? p.method as MeetingMethod : undefined;
-  const q = p.q?.trim().slice(0, 180);
-  const reportQuery = new URLSearchParams({ month, ...(departmentId ? { departmentId } : {}), ...(method ? { method } : {}), ...(q ? { q } : {}) });
-  const [report, departments] = await Promise.all([
-    goApiFetch<{
-      items: Record<string, unknown>[];
-      yearMeetings: { month: number; meetings: number; expectedParticipants: number }[];
-      previousMeetings: number;
-      previousParticipants: number;
-      activeRooms: number;
-    }>(`reports/monthly?${reportQuery}`),
-    goApiFetch<Department[]>("departments"),
-  ]);
+type ReportData = {items:Record<string,unknown>[];yearMeetings:{month:number;meetings:number;expectedParticipants:number}[];previousMeetings:number;previousParticipants:number;activeRooms:number};
+export default function ReportPage() {
+ const router=useRouter();const[search,setSearch]=useState("");const[user,setUser]=useState<{name:string;role:string;department:{name:string}|null;pageAccess:string[]}|null>(null);const[report,setReport]=useState<ReportData|null>(null);const[departments,setDepartments]=useState<Department[]>([]);const[error,setError]=useState("");
+ useEffect(()=>setSearch(window.location.search),[]);
+ const p=new URLSearchParams(search);const jakartaNow=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Jakarta",year:"numeric",month:"2-digit"}).format(new Date());const month=p.get("month")&&/^\d{4}-(0[1-9]|1[0-2])$/.test(p.get("month")!)?p.get("month")!:jakartaNow;const year=Number(month.slice(0,4));const departmentId=p.get("departmentId")||undefined;const method=p.get("method")&&["OFFLINE","ONLINE","HYBRID"].includes(p.get("method")!)?p.get("method") as MeetingMethod:undefined;const q=p.get("q")?.trim().slice(0,180);const reportQuery=new URLSearchParams({month,...(departmentId?{departmentId}:{}),...(method?{method}:{}),...(q?{q}:{})});
+ useEffect(()=>{let live=true;void apiFetch("/api/auth/me").then(async ur=>{if(ur.status===401){router.replace("/login/");return}const u=await ur.json();if(!ur.ok)throw new Error(u.error??"Sesi gagal diperiksa.");if(u.role==="PARTICIPANT"){router.replace("/beranda/");return}const [rr,dr]=await Promise.all([apiFetch(`/api/reports/monthly?${reportQuery}`),apiFetch("/api/departments")]);const rd=await rr.json(),dd=await dr.json();if(!rr.ok||!dr.ok)throw new Error(rd.error??"Rekap gagal dimuat.");if(live){setUser(u);setReport(rd);setDepartments(dd)}}).catch(c=>{if(live)setError(c instanceof Error?c.message:"Rekap gagal dimuat.")});return()=>{live=false}},[reportQuery.toString(),router]);
+ if(error)return <p className="form-error">{error}</p>;if(!user||!report)return <p className="empty-state">Memuat rekap…</p>;
   const meetings: ReportMeeting[] = report.items.map(item => ({
     ...item,
     startAt: new Date(String(item.startAt)),
@@ -102,8 +87,8 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
   const meetingChange = previousMeetings ? Math.round((totalMeetings - previousMeetings) / previousMeetings * 100) : totalMeetings ? 100 : 0;
   const participantChange = previousParticipants ? Math.round((totalParticipants - previousParticipants) / previousParticipants * 100) : totalParticipants ? 100 : 0;
 
-  return <PageFrame>
-    <PageTitle title="Rekap Bulanan" description="Ringkasan kegiatan rapat Unit Induk Proyek pada periode terpilih." action={<ReportControls query={query}/>} />
+  return <AppShell user={{name:user.name,role:user.role,department:user.department?.name??null,pageAccess:user.pageAccess}}><div className="page-content">
+    <div className="page-title"><div><h1>Rekap Bulanan</h1><p>Ringkasan kegiatan rapat Unit Induk Proyek pada periode terpilih.</p></div><ReportControls query={query}/></div>
     <div className="report-print-heading"><h1>Rekap Bulanan</h1><p>{printMeta}</p><small>Data diperbarui langsung dari sistem · Dicetak pada {fmtDate(new Date(), { dateStyle: "long", timeStyle: "short" })} WIB</small></div>
     <form className="filter-row report-filters"><label>Periode<input type="month" name="month" defaultValue={month}/></label><label>Bidang<select name="departmentId" defaultValue={departmentId ?? ""}><option value="">Semua Bidang</option>{departments.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label><label>Metode Rapat<select name="method" defaultValue={method ?? ""}><option value="">Semua Metode</option>{Object.entries(methodLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label><label className="report-search">Cari judul rapat<input name="q" defaultValue={q ?? ""} placeholder="Cari judul rapat…"/></label><button className="secondary-button">Terapkan Filter</button></form>
     <div className="report-stats">
@@ -125,6 +110,6 @@ export default async function ReportPage({ searchParams }: { searchParams: Promi
       <section className="panel report-chart report-method"><div className="panel-head"><h2>Metode Rapat</h2></div><div className="donut-chart-layout"><Donut data={methods.map(item => ({ label: item.label, value: item.value, color: item.color }))} total={totalMeetings} centerLabel="Rapat"/><ul className="chart-legend">{methods.map(item => <li key={item.key}><i style={{ background: item.color }}/><span>{item.label}<small>{item.value} rapat</small></span><b>{totalMeetings ? Math.round(item.value / totalMeetings * 100) : 0}%</b></li>)}</ul></div></section>
       <section className="panel report-chart report-evidence"><div className="panel-head"><h2>Status Kelengkapan Evidence</h2></div>{[["Dokumentasi Rapat", documentation, evidencePct, "#26b57e"], ["Notulensi Rapat", minutes, minutesPct, "#2786e8"]].map(([label, value, percent, color]) => <div className="evidence-row" key={String(label)}><div><strong>{label}</strong><b>{percent}%</b></div><i><em style={{ width: percent + "%", background: color }}/></i><small>{value} dari {totalMeetings} rapat</small></div>)}</section>
     </div>
-    <section className="panel list-panel report-table-panel"><div className="panel-head"><h2>Daftar Rapat Periode {monthTitle(month)}</h2><span>{meetings.length} rapat · {printMeta}</span></div><div className="table-scroll"><table className="report-table"><thead><tr><th>No</th><th>Tanggal</th><th>Waktu</th><th>Judul Rapat</th><th>Bidang</th><th>Metode</th><th>Lokasi / Zoom</th><th>Peserta</th><th>Tamu</th><th>Konsumsi</th><th>Dokumentasi</th><th>Notulensi</th><th>Status</th></tr></thead><tbody>{meetings.map((item, index) => { const doc = item.documents.some(record => record.documentType === "DOCUMENTATION"), minute = item.documents.some(record => record.documentType === "MINUTES") || Boolean(item.notes?.trim()); const food = item.consumptions.filter(value => value.quantity > 0); return <tr key={item.id}><td>{index + 1}</td><td>{fmtDate(item.startAt, { day: "numeric", month: "short", year: "numeric" })}</td><td>{fmtTime(item.startAt)}–{fmtTime(item.endAt)}</td><td><a href={"/rapat/" + item.id}>{item.title}</a></td><td>{item.department.name}</td><td><span className="method-tag">{methodLabels[item.method]}</span></td><td>{item.room?.name ?? item.onlineResource?.name ?? "—"}</td><td>{item.expectedParticipants}</td><td>{item.guestCategory === "VIP" ? "VIP" : "Biasa"}</td><td>{food.length ? food.map(value => <small className="consumption-cell" key={value.id}>{consumptionLabels[value.itemType]}: {value.quantity}</small>) : "—"}</td><td><span className={"evidence-check " + (doc ? "yes" : "")}>{doc ? "✓" : "·"}</span></td><td><span className={"evidence-check " + (minute ? "yes" : "")}>{minute ? "✓" : "·"}</span></td><td><span className={"status " + item.status.toLowerCase()}>{statusLabels[item.status]}</span></td></tr>; })}</tbody></table>{!meetings.length && <p className="empty-state">Tidak ada rapat aktif pada periode dan filter yang dipilih.</p>}</div></section>
-  </PageFrame>;
+    <section className="panel list-panel report-table-panel"><div className="panel-head"><h2>Daftar Rapat Periode {monthTitle(month)}</h2><span>{meetings.length} rapat · {printMeta}</span></div><div className="table-scroll"><table className="report-table"><thead><tr><th>No</th><th>Tanggal</th><th>Waktu</th><th>Judul Rapat</th><th>Bidang</th><th>Metode</th><th>Lokasi / Zoom</th><th>Peserta</th><th>Tamu</th><th>Konsumsi</th><th>Dokumentasi</th><th>Notulensi</th><th>Status</th></tr></thead><tbody>{meetings.map((item, index) => { const doc = item.documents.some(record => record.documentType === "DOCUMENTATION"), minute = item.documents.some(record => record.documentType === "MINUTES") || Boolean(item.notes?.trim()); const food = item.consumptions.filter(value => value.quantity > 0); return <tr key={item.id}><td>{index + 1}</td><td>{fmtDate(item.startAt, { day: "numeric", month: "short", year: "numeric" })}</td><td>{fmtTime(item.startAt)}–{fmtTime(item.endAt)}</td><td><a href={"/rapat/?id=" + item.id}>{item.title}</a></td><td>{item.department.name}</td><td><span className="method-tag">{methodLabels[item.method]}</span></td><td>{item.room?.name ?? item.onlineResource?.name ?? "—"}</td><td>{item.expectedParticipants}</td><td>{item.guestCategory === "VIP" ? "VIP" : "Biasa"}</td><td>{food.length ? food.map(value => <small className="consumption-cell" key={value.id}>{consumptionLabels[value.itemType]}: {value.quantity}</small>) : "—"}</td><td><span className={"evidence-check " + (doc ? "yes" : "")}>{doc ? "✓" : "·"}</span></td><td><span className={"evidence-check " + (minute ? "yes" : "")}>{minute ? "✓" : "·"}</span></td><td><span className={"status " + item.status.toLowerCase()}>{statusLabels[item.status]}</span></td></tr>; })}</tbody></table>{!meetings.length && <p className="empty-state">Tidak ada rapat aktif pada periode dan filter yang dipilih.</p>}</div></section>
+  </div></AppShell>;
 }

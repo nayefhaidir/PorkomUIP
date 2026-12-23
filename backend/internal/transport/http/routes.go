@@ -182,7 +182,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 500, "Gagal membuat sesi", nil)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: secureSessionCookie(r), SameSite: http.SameSiteStrictMode, Expires: expires, MaxAge: int(time.Until(expires).Seconds())})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, Secure: secureSessionCookie(r), SameSite: sessionSameSite(), Expires: expires, MaxAge: int(time.Until(expires).Seconds())})
 	writeJSON(w, 200, map[string]any{"id": user.ID, "name": user.Name, "email": user.Email, "role": user.Role})
 }
 
@@ -191,8 +191,15 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		sid, _, _ := parseJWT(c.Value)
 		_, _ = s.store.Exec(r.Context(), `UPDATE sessions SET revoked_at=? WHERE id=?`, now(), sid)
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, Secure: secureSessionCookie(r), SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", HttpOnly: true, Secure: secureSessionCookie(r), SameSite: sessionSameSite(), MaxAge: -1})
 	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
+func sessionSameSite() http.SameSite {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv("SESSION_COOKIE_SAME_SITE")), "none") {
+		return http.SameSiteNoneMode
+	}
+	return http.SameSiteStrictMode
 }
 
 func clientAddress(remoteAddr string) string {
